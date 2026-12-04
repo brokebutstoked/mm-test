@@ -12,8 +12,14 @@ const TRIP = 'motomaps.trip';
 const map = L.map('map', { zoomControl: false }).setView([51.1, 10.4], 6);
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
 const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17, subdomains: 'abc', attribution: '© OpenStreetMap, SRTM, © OpenTopoMap (CC-BY-SA)' });
-topo.addTo(map);
-L.control.layers({ 'Topo (zeigt Feldwege)': topo, Straßenkarte: osm }).addTo(map);
+const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Luftbild © Esri, Maxar, Earthstar Geographics' });
+const LAYERS = { 'Topo (zeigt Feldwege)': topo, Satellit: satellite, Straßenkarte: osm };
+const LAYER = 'motomaps.layer';
+let startLayer = topo;
+try { startLayer = LAYERS[localStorage.getItem(LAYER)] || topo; } catch { /* default */ }
+startLayer.addTo(map);
+L.control.layers(LAYERS).addTo(map);
+map.on('baselayerchange', (e) => { try { localStorage.setItem(LAYER, e.name); } catch { /* optional */ } });
 L.control.zoom({ position: 'topright' }).addTo(map);
 // The topo server is a volunteer service and sometimes down. Without it, show the street map instead of a grey screen.
 let topoLoaded = false, topoErrors = 0;
