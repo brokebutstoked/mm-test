@@ -1,0 +1,438 @@
+import { PRESETS, simulate } from './energy.js';
+import { requestRoute } from './routing.js';
+import { showCheck } from './check-ui.js';
+
+const $ = (id) => document.getElementById(id);
+const COLORS = { paved: '#6f8fa8', gravel: '#f28c28', trail: '#d6483b', unknown: '#a58bd1' };
+const LABELS = { paved: 'Asphalt/befestigt', gravel: 'Feld-/Schotterweg', trail: 'Pfad', unknown: 'Unbekannt' };
+const FIELDS = [['voltage', 'Spannung (V)'], ['ah', 'Akku (Ah)'], ['motorW', 'Motor Spitze (W)'], ['controllerA', 'Controller (A)'], ['bikeKg', 'Bike (kg)'], ['riderKg', 'Fahrer + Gepäck (kg)'], ['speedKmh', 'Reisetempo (km/h)'], ['riderW', 'Eigenes Treten (W)']];
+const STORE = 'motomaps.bike';
+const TRIP = 'motomaps.trip';
+const TAB = 'motomaps.tab';
+
+const map = L.map('map').setView([51.1, 10.4], 6);
+const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17, subdomains: 'abc', attribution: '© OpenStreetMap, SRTM, © OpenTopoMap (CC-BY-SA)' });
+topo.addTo(map);
+L.control.layers({ 'Topo (zeigt Feldwege)': topo, Straßenkarte: osm }).addTo(map);
+// The topo server is a volunteer service and sometimes down. Without it, show the street map instead of a grey screen.
+let topoLoaded = false, topoErrors = 0;
+function topoFallback() { if (!topoLoaded && map.hasLayer(topo)) { map.removeLayer(topo); osm.addTo(map); } }
+topo.on('tileload', () => { topoLoaded = true; });
+topo.on('tileerror', () => { if (++topoErrors >= 3) topoFallback(); });
+setTimeout(topoFallback, 6000);
+
+const routeLayer = L.layerGroup().addTo(map);
+const pinLayer = L.layerGroup().addTo(map);
+const cursor = L.circleMarker([0, 0], { radius: 6, color: '#fff', fillColor: '#111', fillOpacity: 1 });
+let points = [], route = null, requestId = 0, controller = null, bike = loadBike();
+
+function loadBike() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE));
+    if (saved && FIELDS.every(([k]) => Number.isFinite(saved[k]))) {
+      return { ...PRESETS.light, ...saved, type: saved.type === 'pedelec' ? 'pedelec' : 'emoto' };
+    }
+  } catch { /* storage unavailable */ }
+  return { ...PRESETS.light };
+}
+function saveBike() { try { localStorage.setItem(STORE, JSON.stringify(bike)); } catch { /* optional */ } }
+function status(text, error = false) { $('status').textContent = text; $('status').classList.toggle('error', error); }
+
+function renderAccessCard() {
+  const pedelec = bike.type === 'pedelec', risk = !pedelec && $('risk').checked;
+  $('vehicle').value = bike.type;
+  $('risk-label').hidden = pedelec;
+  $('access-card').className = `info-card${pedelec ? ' pedelec' : risk ? ' risk' : ''}`;
+  $('card-title').textContent = pedelec ? 'Pedelec: Feldwege frei' : risk ? 'Wanderwege und gesperrte Wege aktiv' : 'Wanderwege und gesperrte Wege werden gemieden';
+  $('card-text').textContent = pedelec
+    ? 'Die Route nutzt auch Wege, die für Kraftfahrzeuge gesperrt sind. Wege mit Fahrradverbot bleiben ausgeschlossen. Beachte die Schilder vor Ort.'
+    : risk
+      ? 'Die Route nutzt auch Wanderwege und für Kfz gesperrte Wege (gestrichelt markiert). Was erlaubt ist, hängt vom Land und den Schildern vor Ort ab. Wo es verboten ist, drohen Bußgeld und Probleme mit der Versicherung.'
+      : 'Viele Wander-, Feld- und Waldwege sind nur für Fußgänger, Pedelecs und Fahrräder gedacht. Für dein E-Moto lässt die Route sie deshalb aus. Wenn ein Weg bei dir erlaubt ist, kannst du ihn hier freischalten.';
+}
+
+function setVehicle(type) {
+  const changed = bike.type !== type;
+  bike.type = type;
+  if (type === 'pedelec') $('risk').checked = false;
+  renderAccessCard();
+  return changed;
+}
+
+function renderPins() {
+  pinLayer.clearLayers();
+  points.forEach((p, i) => {
+    const icon = L.divIcon({ className: '', html: `<div class="pin">${i + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+    const m = L.marker([p[1], p[0]], { icon, draggable: true, title: 'Ziehen zum Verschieben, Rechtsklick zum Löschen' }).addTo(pinLayer);
+    m.on('dragend', () => { const g = m.getLatLng(); points[i] = [g.lng, g.lat]; update(); });
+    m.on('contextmenu', () => { points.splice(i, 1); update(); });
+  });
+}
+
+async function update() {
+  renderPins();
+  controller?.abort();
+  const id = ++requestId;
+  if (points.length < 2) {
+    route = null; routeLayer.clearLayers(); map.removeLayer(cursor);
+    $('result').hidden = true; $('chart-wrap').hidden = true; map.invalidateSize();
+    saveTrip();
+    status(points.length ? 'Setze einen weiteren Punkt.' : '');
+    return;
+  }
+  controller = new AbortController();
+  status('Route wird berechnet …');
+  try {
+    const data = await requestRoute({ points, direct: $('direct').checked, vehicle: bike.type, allowRestricted: bike.type === 'emoto' && $('risk').checked, signal: controller.signal });
+    if (id !== requestId) return;
+    route = data; status(''); drawRoute(); renderStats(); saveTrip();
+  } catch (err) {
+    if (err.name === 'AbortError' || id !== requestId) return;
+    const legalOnly = bike.type === 'emoto' && !$('risk').checked;
+    const offline = err instanceof TypeError ? 'Keine Verbindung zum Routing-Dienst.' : err.message;
+    status(`${offline}${legalOnly ? ' Eventuell gibt es hier keine für E-Motos erlaubte Verbindung.' : ''}`, true);
+  }
+}
+
+function drawRoute() {
+  routeLayer.clearLayers();
+  const latlngs = route.coords.map((c) => [c[1], c[0]]);
+  L.polyline(latlngs, { color: '#111', weight: 8, opacity: 0.55 }).addTo(routeLayer);
+  let start = 0;
+  for (let i = 1; i <= route.surface.length; i++) {
+    if (i === route.surface.length || route.surface[i] !== route.surface[start]) {
+      L.polyline(latlngs.slice(start, i + 1), { color: COLORS[route.surface[start]], weight: 5 }).addTo(routeLayer);
+      start = i;
+    }
+  }
+  if (bike.type !== 'emoto') return;
+  start = -1;
+  for (let i = 0; i <= route.access.length; i++) {
+    const closed = route.access[i] === 'restricted' || route.access[i] === 'unmarked';
+    if (closed && start < 0) start = i;
+    if (!closed && start >= 0) {
+      L.polyline(latlngs.slice(start, i + 1), { color: '#fff', weight: 2, dashArray: '6 7' }).addTo(routeLayer);
+      start = -1;
+    }
+  }
+}
+
+function elevationGain() {
+  let up = 0, down = 0, ref = route.coords[0][2] ?? 0;
+  for (const c of route.coords) {
+    const d = (c[2] ?? ref) - ref;
+    if (Math.abs(d) >= 3) { if (d > 0) up += d; else down -= d; ref = c[2]; }
+  }
+  return { up, down };
+}
+const fmt = (n, digits = 0) => n.toLocaleString('de-DE', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+function fmtTime(s) { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; }
+
+function renderStats() {
+  if (!route) return;
+  const r = simulate(route, bike), e = elevationGain();
+  $('result').hidden = false; $('chart-wrap').hidden = false; map.invalidateSize();
+  const v = $('verdict');
+  v.className = `verdict ${r.verdict}`;
+  v.textContent = r.tooSteepM > 0
+    ? `Nicht machbar: ${fmt(r.tooSteepM)} m zu steil für diesen Motor (ab km ${fmt(r.firstTooSteep / 1000, 1)})`
+    : r.verdict === 'no' ? `Akku reicht nicht: ca. ${fmt(r.rangeKm)} km Reichweite`
+    : r.verdict === 'tight' ? 'Knapp: Bei Kälte oder Matsch reicht der Akku evtl. nicht'
+    : 'Machbar, auch mit 25 % Mehrverbrauch';
+  $('s-dist').textContent = `${fmt(route.distance / 1000, 1)} km`;
+  $('s-time').textContent = fmtTime(r.seconds);
+  $('s-up').textContent = `${fmt(e.up)} m`;
+  $('s-down').textContent = `${fmt(e.down)} m`;
+  $('s-wh').textContent = `${fmt(r.wh)} Wh`;
+  $('s-left').textContent = `${fmt(r.remainingPct)} %`;
+
+  const bar = $('surface-bar'), legend = $('legend');
+  bar.replaceChildren(); legend.replaceChildren();
+  for (const [k, m] of Object.entries(route.totals.surface).sort((a, b) => b[1] - a[1])) {
+    const seg = document.createElement('span');
+    seg.style.cssText = `flex:${m};background:${COLORS[k]}`;
+    bar.append(seg);
+    const li = document.createElement('li'), dot = document.createElement('i');
+    dot.style.background = COLORS[k];
+    li.append(dot, `${LABELS[k]} ${fmt(m / 1000, 1)} km`);
+    legend.append(li);
+  }
+  const restricted = route.totals.access.restricted || 0, check = route.totals.access.check || 0, unmarked = route.totals.access.unmarked || 0;
+  $('access').hidden = restricted + check + unmarked < 1;
+  $('access').textContent = bike.type === 'pedelec'
+    ? `Zufahrt prüfen: ${fmt(restricted / 1000, 1)} km sind auch für Fahrräder eingeschränkt.`
+    : restricted + unmarked >= 1
+      ? `Vor Ort prüfen: ${fmt(restricted / 1000, 1)} km sind ausdrücklich für Kfz gesperrt, ${fmt(unmarked / 1000, 1)} km sind Wanderwege ohne Eintrag, bei ${fmt(check / 1000, 1)} km ist es unklar.`
+      : `Schilder beachten: Bei ${fmt(check / 1000, 1)} km ist nicht eingetragen, ob E-Motos erlaubt sind.`;
+  drawChart();
+}
+
+function chartScale() {
+  const c = $('chart'), w = c.clientWidth, h = c.clientHeight, pad = { l: 46, r: 10, t: 10, b: 22 };
+  const eles = route.coords.map((p) => p[2] ?? 0);
+  const min = Math.min(...eles), max = Math.max(...eles), span = Math.max(20, max - min);
+  return { w, h, pad, min: min - span * 0.08, max: max + span * 0.08,
+    x: (d) => pad.l + d / route.distance * (w - pad.l - pad.r),
+    y(e) { return pad.t + (1 - (e - this.min) / (this.max - this.min)) * (h - pad.t - pad.b); } };
+}
+
+function drawChart(hover = null) {
+  const c = $('chart'), s = chartScale(), dpr = devicePixelRatio || 1;
+  c.width = s.w * dpr; c.height = s.h * dpr;
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  g.font = '11px system-ui'; g.fillStyle = '#a2adb3'; g.strokeStyle = '#343b40';
+  for (let i = 0; i <= 3; i++) {
+    const e = s.min + (s.max - s.min) * i / 3, y = s.y(e);
+    g.beginPath(); g.moveTo(s.pad.l, y); g.lineTo(s.w - s.pad.r, y); g.stroke();
+    g.fillText(`${fmt(e)} m`, 4, y + 4);
+  }
+  for (let i = 0; i <= 4; i++) {
+    const d = route.distance * i / 4;
+    g.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center';
+    g.fillText(`${fmt(d / 1000, 1)} km`, s.x(d), s.h - 6);
+  }
+  g.textAlign = 'left';
+  const base = s.h - s.pad.b;
+  for (let i = 0; i < route.surface.length; i++) {
+    const x0 = s.x(route.cum[i]), x1 = s.x(route.cum[i + 1]);
+    g.fillStyle = COLORS[route.surface[i]];
+    g.beginPath(); g.moveTo(x0, base); g.lineTo(x0, s.y(route.coords[i][2] ?? 0)); g.lineTo(x1, s.y(route.coords[i + 1][2] ?? 0)); g.lineTo(x1, base); g.fill();
+  }
+  if (hover !== null) {
+    const p = route.coords[hover], x = s.x(route.cum[hover]);
+    g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(x, s.pad.t); g.lineTo(x, base); g.stroke();
+    const label = `${fmt(route.cum[hover] / 1000, 2)} km · ${fmt(p[2] ?? 0)} m`;
+    g.fillStyle = '#fff'; g.textAlign = x > s.w - 130 ? 'right' : 'left';
+    g.fillText(label, x + (x > s.w - 130 ? -6 : 6), s.pad.t + 11);
+  }
+}
+
+$('chart').addEventListener('pointermove', (ev) => {
+  if (!route) return;
+  const s = chartScale(), rect = $('chart').getBoundingClientRect();
+  const d = Math.max(0, Math.min(1, (ev.clientX - rect.left - s.pad.l) / (s.w - s.pad.l - s.pad.r))) * route.distance;
+  let lo = 0, hi = route.cum.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (route.cum[m] < d) lo = m + 1; else hi = m; }
+  const p = route.coords[lo];
+  cursor.setLatLng([p[1], p[0]]).addTo(map);
+  drawChart(lo);
+});
+$('chart').addEventListener('pointerleave', () => { map.removeLayer(cursor); if (route) drawChart(); });
+addEventListener('resize', () => { if (route) drawChart(); });
+
+function exportGpx() {
+  const pts = route.coords.map(([lon, lat, ele]) => `<trkpt lat="${lat}" lon="${lon}">${ele === null ? '' : `<ele>${ele}</ele>`}</trkpt>`).join('');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="MotoMaps" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>MotoMaps Tour</name><trkseg>${pts}</trkseg></trk></gpx>`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([xml], { type: 'application/gpx+xml' }));
+  a.download = 'motomaps-tour.gpx';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function renderBikeForm() {
+  $('bike-form').replaceChildren(...FIELDS.map(([key, text]) => {
+    const label = document.createElement('label'), input = document.createElement('input');
+    input.type = 'number'; input.min = '0'; input.step = 'any'; input.value = bike[key];
+    input.addEventListener('input', () => {
+      const n = Number(input.value);
+      if (input.value === '' || !Number.isFinite(n) || n < 0) return;
+      if (n === 0 && key !== 'riderW') return;
+      bike[key] = n; $('preset').value = ''; saveBike(); renderStats();
+    });
+    label.append(text, input);
+    return label;
+  }));
+}
+
+function saveTrip() {
+  try {
+    if (!route) localStorage.removeItem(TRIP);
+    else localStorage.setItem(TRIP, JSON.stringify({ points, route, vehicle: bike.type, direct: $('direct').checked, risk: $('risk').checked }));
+  } catch { /* route stays in memory */ }
+}
+
+function restoreTrip() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TRIP));
+    if (!saved?.route?.coords?.length || saved.vehicle !== bike.type) return;
+    points = saved.points; route = saved.route;
+    $('direct').checked = saved.direct === true;
+    $('risk').checked = saved.risk === true;
+    renderAccessCard(); renderPins(); drawRoute(); renderStats();
+    map.fitBounds(route.coords.map((c) => [c[1], c[0]]), { padding: [30, 30] });
+  } catch { /* start empty */ }
+}
+
+// Live ride: GPS position on the planned route.
+const METERS_PER_DEG = 111320;
+let nav = null;
+
+function nearestOnRoute(lat, lon, from, to) {
+  const kx = Math.cos(lat * Math.PI / 180) * METERS_PER_DEG;
+  let best = { d: Infinity, i: 0, t: 0 };
+  for (let i = from; i < to; i++) {
+    const a = route.coords[i], b = route.coords[i + 1];
+    const ax = (a[0] - lon) * kx, ay = (a[1] - lat) * METERS_PER_DEG;
+    const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * METERS_PER_DEG;
+    const len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+    const d = Math.hypot(ax + t * dx, ay + t * dy);
+    if (d < best.d) best = { d, i, t };
+  }
+  const a = route.coords[best.i], b = route.coords[best.i + 1];
+  return { ...best, along: route.cum[best.i] + best.t * (route.cum[best.i + 1] - route.cum[best.i]), lat: a[1] + best.t * (b[1] - a[1]), lon: a[0] + best.t * (b[0] - a[0]) };
+}
+
+function locate(lat, lon) {
+  const last = route.coords.length - 1;
+  if (nav.index !== null) {
+    const near = nearestOnRoute(lat, lon, Math.max(0, nav.index - 15), Math.min(last, nav.index + 250));
+    if (near.d <= 60) return near;
+  }
+  return nearestOnRoute(lat, lon, 0, last);
+}
+
+function ascentFrom(index) {
+  let up = 0, ref = route.coords[index][2] ?? 0;
+  for (let i = index + 1; i < route.coords.length; i++) {
+    const e = route.coords[i][2] ?? ref;
+    if (e - ref >= 3) { up += e - ref; ref = e; } else if (ref - e >= 3) ref = e;
+  }
+  return up;
+}
+
+function energyFrom(index) {
+  const start = route.cum[index];
+  if (route.distance - start < 1 || index >= route.surface.length) return 0;
+  return simulate({ coords: route.coords.slice(index), cum: route.cum.slice(index).map((c) => c - start), surface: route.surface.slice(index), distance: route.distance - start }, bike).wh;
+}
+
+function onFix(pos) {
+  if (!nav) return;
+  const { latitude: lat, longitude: lon, accuracy, speed } = pos.coords;
+  const near = locate(lat, lon);
+  nav.index = near.i;
+  nav.me.setLatLng([lat, lon]).addTo(map);
+  if (nav.follow) map.setView([lat, lon], Math.max(map.getZoom(), 16), { animate: true });
+
+  const left = Math.max(0, route.distance - near.along);
+  $('nav-left').textContent = left >= 1000 ? `${fmt(left / 1000, 1)} km` : `${fmt(left)} m`;
+  $('nav-speed').textContent = Number.isFinite(speed) && speed >= 0 ? `${fmt(speed * 3.6)} km/h` : '–';
+  if (nav.statsAlong === null || Math.abs(near.along - nav.statsAlong) >= 100 || left < 25) {
+    nav.statsAlong = near.along;
+    $('nav-up').textContent = `${fmt(ascentFrom(near.i))} m`;
+    $('nav-wh').textContent = `${fmt(energyFrom(near.i))} Wh`;
+  }
+
+  const limit = Math.max(35, accuracy + 15);
+  nav.offCount = near.d > limit ? nav.offCount + 1 : 0;
+  const off = nav.offCount >= 2;
+  if (off && !nav.wasOff) navigator.vibrate?.([250, 120, 250]);
+  nav.wasOff = off;
+  $('nav-warn').hidden = !off;
+  if (off) {
+    $('nav-warn').textContent = `Abseits der Route: ${fmt(near.d)} m`;
+    nav.line.setLatLngs([[lat, lon], [near.lat, near.lon]]).addTo(map);
+  } else map.removeLayer(nav.line);
+  $('nav-msg').textContent = left < 25 ? 'Ziel erreicht.' : `GPS-Genauigkeit ca. ${fmt(accuracy)} m`;
+}
+
+function onGpsError(err) {
+  if (!nav) return;
+  $('nav-msg').textContent = err.code === 1
+    ? 'GPS ist blockiert. Erlaube den Standort für diese Seite in den Einstellungen.'
+    : 'Kein GPS-Signal. Die Route bleibt sichtbar.';
+}
+
+async function keepScreenOn() {
+  try { if (nav && !nav.lock) { nav.lock = await navigator.wakeLock?.request('screen'); nav.lock?.addEventListener('release', () => { if (nav) nav.lock = null; }); } } catch { /* unsupported or denied */ }
+}
+
+function startNav() {
+  if (!route) return;
+  if (!navigator.geolocation) return status('Dieses Gerät bietet kein GPS im Browser.', true);
+  nav = {
+    index: null, follow: true, offCount: 0, wasOff: false, statsAlong: null, lock: null,
+    me: L.marker([0, 0], { interactive: false, zIndexOffset: 2000, icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }) }),
+    line: L.polyline([], { color: '#ff5a4d', weight: 3, dashArray: '4 6' }),
+  };
+  document.body.classList.add('navigating');
+  map.removeLayer(pinLayer); map.removeLayer(cursor);
+  $('nav').hidden = false; $('nav-warn').hidden = true; $('nav-msg').textContent = 'Suche GPS …';
+  for (const id of ['nav-left', 'nav-up', 'nav-speed', 'nav-wh']) $(id).textContent = '–';
+  map.invalidateSize();
+  nav.watch = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  keepScreenOn();
+}
+
+function stopNav() {
+  if (!nav) return;
+  navigator.geolocation.clearWatch(nav.watch);
+  nav.lock?.release().catch(() => {});
+  map.removeLayer(nav.me); map.removeLayer(nav.line);
+  nav = null;
+  document.body.classList.remove('navigating');
+  $('nav').hidden = true;
+  pinLayer.addTo(map);
+  map.invalidateSize();
+  renderStats();
+  map.fitBounds(route.coords.map((c) => [c[1], c[0]]), { padding: [30, 30] });
+}
+
+$('nav-start').addEventListener('click', startNav);
+$('nav-stop').addEventListener('click', stopNav);
+$('nav-center').addEventListener('click', () => {
+  if (!nav) return;
+  nav.follow = true;
+  const g = nav.me.getLatLng();
+  if (map.hasLayer(nav.me)) map.setView(g, Math.max(map.getZoom(), 16));
+});
+map.on('dragstart', () => { if (nav) nav.follow = false; });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepScreenOn(); });
+
+$('preset').append(new Option('Eigene Werte', ''), ...Object.entries(PRESETS).map(([k, p]) => new Option(p.name, k)));
+$('preset').addEventListener('change', (e) => {
+  if (!e.target.value) return;
+  const preset = PRESETS[e.target.value], changed = bike.type !== preset.type;
+  bike = { ...preset };
+  setVehicle(preset.type); saveBike(); renderBikeForm();
+  if (changed) update(); else renderStats();
+});
+$('vehicle').addEventListener('change', (e) => {
+  if (setVehicle(e.target.value)) { $('preset').value = ''; saveBike(); update(); }
+});
+$('risk').addEventListener('change', () => { renderAccessCard(); update(); });
+map.on('click', (e) => {
+  if (nav) return;
+  if (points.length >= 60) return status('Maximal 60 Punkte.', true);
+  points.push([e.latlng.lng, e.latlng.lat]); update();
+});
+$('direct').addEventListener('change', update);
+$('undo').addEventListener('click', () => { points.pop(); update(); });
+$('clear').addEventListener('click', () => { points = []; update(); });
+$('gpx').addEventListener('click', exportGpx);
+renderBikeForm();
+renderAccessCard();
+restoreTrip();
+
+// Two menus. The map is laid out while visible, then the last used menu is restored.
+function setTab(name) {
+  const check = name === 'check';
+  $('view-map').hidden = check;
+  $('view-check').hidden = !check;
+  for (const b of document.querySelectorAll('.tabs button')) {
+    if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+  showCheck(check);
+  if (!check) { map.invalidateSize(); if (route && !nav) drawChart(); }
+  try { localStorage.setItem(TAB, name); } catch { /* optional */ }
+}
+for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => setTab(b.dataset.tab));
+let startTab = location.hash === '#check' ? 'check' : 'map';
+try { if (!location.hash && localStorage.getItem(TAB) === 'check') startTab = 'check'; } catch { /* start on the map */ }
+setTab(startTab);
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
