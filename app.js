@@ -1,6 +1,6 @@
 import { PRESETS, simulate } from './energy.js';
 import { requestRoute } from './routing.js';
-import { showCheck } from './check-ui.js';
+import { showCheck, renderRuns } from './check-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { paved: '#6f8fa8', gravel: '#f28c28', trail: '#d6483b', unknown: '#a58bd1' };
@@ -8,13 +8,13 @@ const LABELS = { paved: 'Asphalt/befestigt', gravel: 'Feld-/Schotterweg', trail:
 const FIELDS = [['voltage', 'Spannung (V)'], ['ah', 'Akku (Ah)'], ['motorW', 'Motor Spitze (W)'], ['controllerA', 'Controller (A)'], ['bikeKg', 'Bike (kg)'], ['riderKg', 'Fahrer + Gepäck (kg)'], ['speedKmh', 'Reisetempo (km/h)'], ['riderW', 'Eigenes Treten (W)']];
 const STORE = 'motomaps.bike';
 const TRIP = 'motomaps.trip';
-const TAB = 'motomaps.tab';
 
-const map = L.map('map').setView([51.1, 10.4], 6);
+const map = L.map('map', { zoomControl: false }).setView([51.1, 10.4], 6);
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
 const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17, subdomains: 'abc', attribution: '© OpenStreetMap, SRTM, © OpenTopoMap (CC-BY-SA)' });
 topo.addTo(map);
 L.control.layers({ 'Topo (zeigt Feldwege)': topo, Straßenkarte: osm }).addTo(map);
+L.control.zoom({ position: 'topright' }).addTo(map);
 // The topo server is a volunteer service and sometimes down. Without it, show the street map instead of a grey screen.
 let topoLoaded = false, topoErrors = 0;
 function topoFallback() { if (!topoLoaded && map.hasLayer(topo)) { map.removeLayer(topo); osm.addTo(map); } }
@@ -262,7 +262,6 @@ function restoreTrip() {
     $('direct').checked = saved.direct === true;
     $('risk').checked = saved.risk === true;
     renderAccessCard(); renderPins(); drawRoute(); renderStats();
-    map.fitBounds(route.coords.map((c) => [c[1], c[0]]), { padding: [30, 30] });
   } catch { /* start empty */ }
 }
 
@@ -418,21 +417,27 @@ renderBikeForm();
 renderAccessCard();
 restoreTrip();
 
-// Two menus. The map is laid out while visible, then the last used menu is restored.
-function setTab(name) {
-  const check = name === 'check';
-  $('view-map').hidden = check;
-  $('view-check').hidden = !check;
-  for (const b of document.querySelectorAll('.tabs button')) {
-    if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+// Screens follow the address (#map, #check, #runs), so the phone's back gesture works too.
+const SCREENS = ['home', 'map', 'check', 'runs'];
+let mapShown = false;
+function showScreen() {
+  const wanted = location.hash.slice(1), name = SCREENS.includes(wanted) ? wanted : 'home';
+  if (nav && name !== 'map') stopNav();
+  for (const s of SCREENS) $(`view-${s}`).hidden = s !== name;
+  showCheck(name === 'check');
+  if (name === 'runs') renderRuns();
+  if (name === 'map') {
+    // The map is created while hidden and only learns its real size here.
+    map.invalidateSize();
+    if (route) {
+      if (!mapShown) map.fitBounds(route.coords.map((c) => [c[1], c[0]]), { padding: [30, 30] });
+      drawChart();
+    }
+    mapShown = true;
   }
-  showCheck(check);
-  if (!check) { map.invalidateSize(); if (route && !nav) drawChart(); }
-  try { localStorage.setItem(TAB, name); } catch { /* optional */ }
+  document.querySelector(`#view-${name}`).scrollTop = 0;
 }
-for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => setTab(b.dataset.tab));
-let startTab = location.hash === '#check' ? 'check' : 'map';
-try { if (!location.hash && localStorage.getItem(TAB) === 'check') startTab = 'check'; } catch { /* start on the map */ }
-setTab(startTab);
+addEventListener('hashchange', showScreen);
+showScreen();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

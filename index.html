@@ -17,7 +17,17 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="view-map" class="view">
+  <div id="view-home" class="view">
+    <div class="home">
+      <img src="icons/icon-192.png" alt="" width="84" height="84">
+      <h1>MotoMaps</h1>
+      <p>Was möchtest du tun?</p>
+      <a class="home-btn" href="#map"><strong>MotoMaps</strong><span>Route planen, Reichweite prüfen, losfahren</span></a>
+      <a class="home-btn" href="#check"><strong>MotoCheck</strong><span>Tempo anzeigen, Beschleunigung messen, Bikes vergleichen</span></a>
+    </div>
+  </div>
+
+  <div id="view-map" class="view" hidden>
   <aside class="panel">
     <header><h1>MotoMaps</h1><p>Klicke auf die Karte, um Punkte zu setzen.</p></header>
 
@@ -69,6 +79,7 @@
 
   <main>
     <div id="map"></div>
+    <a class="back back-float" href="#" aria-label="Zurück zum Start"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
     <div id="nav" hidden>
       <p id="nav-warn" role="alert" hidden></p>
       <div class="nav-card">
@@ -94,41 +105,60 @@
   <div id="view-check" class="view" hidden>
     <div class="check-wrap">
       <div class="check-head">
+        <a class="back" href="#" aria-label="Zurück zum Start"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
         <h1>MotoCheck</h1>
-        <div id="unit" class="seg" role="group" aria-label="Einheit">
+        <div class="seg unit-seg" role="group" aria-label="Einheit">
           <button type="button" data-unit="kmh">km/h</button>
           <button type="button" data-unit="mph">mph</button>
         </div>
       </div>
+
       <div class="speedo"><span id="c-speed">–</span><small id="c-unit">km/h</small></div>
       <p id="c-gps" class="c-note" role="status">Suche GPS …</p>
 
+      <p class="c-label">Ziel für den Beschleunigungstest</p>
       <div id="targets" class="seg" role="group" aria-label="Ziel für den Beschleunigungstest"></div>
       <button id="c-action" class="primary big" type="button">Messung starten</button>
       <p id="c-state" class="c-note" role="status"></p>
 
-      <div class="hero"><span id="c-hero-label"></span><strong id="c-hero">–</strong></div>
-      <dl id="c-results" class="stats three"></dl>
-
-      <div id="c-save" hidden>
-        <form id="c-save-form" class="row">
-          <input id="c-title" type="text" maxlength="30" autocomplete="off" placeholder="Titel, z. B. Name des Bikes" aria-label="Titel für diesen Lauf">
-          <button id="c-save-btn" class="primary" type="submit">Speichern</button>
-        </form>
-        <p id="c-save-msg" class="c-note"></p>
+      <div id="c-result" hidden>
+        <div class="hero"><span id="c-hero-label"></span><strong id="c-hero">–</strong></div>
+        <section class="card"><h2>Beschleunigung</h2><dl id="c-speeds" class="rows"></dl></section>
+        <section class="card"><h2>Zeit bis Strecke</h2><dl id="c-dists" class="rows"></dl></section>
+        <section class="card"><h2>Dieser Lauf</h2><dl id="c-run" class="rows"></dl></section>
+        <div id="c-save" hidden>
+          <form id="c-save-form" class="row">
+            <input id="c-title" type="text" maxlength="30" autocomplete="off" placeholder="Titel, z. B. Name des Bikes" aria-label="Titel für diesen Lauf">
+            <button id="c-save-btn" class="primary" type="submit">Speichern</button>
+          </form>
+          <p id="c-save-msg" class="c-note"></p>
+        </div>
       </div>
 
-      <h2>Gespeicherte Läufe <span id="c-count"></span></h2>
-      <p id="c-empty" class="c-note">Noch keine Läufe gespeichert. Nach einer Messung kannst du sie mit Titel ablegen und hier vergleichen.</p>
-      <div id="c-table-wrap" class="table-scroll" hidden><table id="c-table"></table></div>
+      <a class="link-row" href="#runs"><span>Gespeicherte Läufe vergleichen</span><span><span id="c-count"></span> ›</span></a>
       <p class="c-note">Handy-GPS liefert etwa einen Messwert pro Sekunde. Rechne mit ±0,3 bis 0,5 s pro Zeit. Für einen fairen Vergleich: gleiche Strecke, freier Himmel, mehrere Läufe.</p>
     </div>
   </div>
 
-  <nav class="tabs" aria-label="Hauptmenü">
-    <button type="button" data-tab="map">MotoMap</button>
-    <button type="button" data-tab="check">MotoCheck</button>
-  </nav>
+  <div id="view-runs" class="view" hidden>
+    <div class="check-wrap">
+      <div class="check-head">
+        <a class="back" href="#check" aria-label="Zurück zu MotoCheck"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <h1>Meine Läufe</h1>
+        <div class="seg unit-seg" role="group" aria-label="Einheit">
+          <button type="button" data-unit="kmh">km/h</button>
+          <button type="button" data-unit="mph">mph</button>
+        </div>
+      </div>
+      <div id="runs-mode" class="seg" role="group" aria-label="Vergleich nach">
+        <button type="button" data-mode="speeds">Beschleunigung</button>
+        <button type="button" data-mode="dists">Strecke</button>
+      </div>
+      <p id="c-empty" class="c-note">Noch keine Läufe gespeichert. Nach einer Messung kannst du sie mit Titel ablegen und hier vergleichen.</p>
+      <table id="c-table"></table>
+      <p id="runs-hint" class="c-note">Grün ist der beste Wert. Tippe auf einen Lauf für alle Werte.</p>
+    </div>
+  </div>
 
   <script src="vendor/leaflet/leaflet-src.js"></script>
   <script type="module" src="app.js"></script>

@@ -93,19 +93,22 @@ function elapsedNow() {
   return state === 'running' ? result.elapsed + (performance.now() - lastSampleAt) / 1000 : result.elapsed;
 }
 
-function tile(label, value, extra = '') {
+function row(label, value, cls = '') {
   const div = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
   dt.textContent = label; dd.textContent = value;
-  if (extra) div.className = extra;
+  if (cls) div.className = cls;
   div.append(dt, dd);
   return div;
 }
+// While a run is going, a value that is not reached yet shows as pending instead of a bare dash.
+const pending = (t) => (Number.isFinite(t) ? fmtT(t) : state === 'running' ? 'läuft …' : 'nicht erreicht');
+const timeRow = (label, t, on = false) => row(label, pending(t), `${on ? 'on' : ''}${Number.isFinite(t) ? '' : ' open'}`.trim());
 
 function render() {
   const m = METRICS[prefs.unit], target = m.speeds[prefs.target], times = result?.times ?? {};
   $('c-speed').textContent = speed === null ? '–' : Math.round(speed * m.perMs);
   $('c-unit').textContent = m.unit;
-  for (const b of $('unit').children) b.setAttribute('aria-pressed', b.dataset.unit === prefs.unit);
+  for (const b of document.querySelectorAll('.unit-seg button')) b.setAttribute('aria-pressed', b.dataset.unit === prefs.unit);
   $('targets').replaceChildren(...m.speeds.map((s, i) => {
     const b = document.createElement('button');
     b.type = 'button'; b.textContent = s.label; b.setAttribute('aria-pressed', i === prefs.target);
@@ -122,63 +125,76 @@ function render() {
     : state === 'done' ? (hasTime ? 'Messung beendet.' : 'Messung beendet, aber kein Messwert erreicht.')
     : 'Anhalten, „Messung starten“ tippen, dann losfahren.';
 
-  $('c-hero-label').textContent = `${target.label} ${m.unit}`;
-  $('c-hero').textContent = fmtT(times[target.key]);
-  $('c-results').replaceChildren(
-    ...m.speeds.map((s, i) => tile(`${s.label} ${m.unit}`, fmtT(times[s.key]), i === prefs.target ? 'on' : '')),
-    ...m.dists.map((d) => tile(`Zeit bis ${d.label}`, fmtT(times[d.key]))),
-    tile('Höchsttempo', result ? fmtV(result.vmax) : '–'),
-    tile('Strecke', result ? fmtD(result.dist) : '–'),
-    tile('Laufzeit', fmtT(elapsedNow())),
-  );
+  // Results only appear once there is a run to show.
+  $('c-result').hidden = !result;
+  if (result) {
+    $('c-hero-label').textContent = `${target.label} ${m.unit}`;
+    $('c-hero').textContent = Number.isFinite(times[target.key]) ? fmtT(times[target.key]) : '–';
+    $('c-speeds').replaceChildren(...m.speeds.map((s, i) => timeRow(`${s.label} ${m.unit}`, times[s.key], i === prefs.target)));
+    $('c-dists').replaceChildren(...m.dists.map((d) => timeRow(d.label, times[d.key])));
+    $('c-run').replaceChildren(row('Höchsttempo', fmtV(result.vmax)), row('Strecke', fmtD(result.dist)), row('Dauer', fmtT(elapsedNow())));
+  }
 
   const full = runs.length >= MAX_RUNS;
   $('c-save').hidden = !(state === 'done' && hasTime);
   $('c-save-btn').disabled = full;
   $('c-save-msg').textContent = full && !$('c-save').hidden ? `${MAX_RUNS} von ${MAX_RUNS} Plätzen belegt. Lösche zuerst einen Lauf.` : '';
-  renderTable();
+  $('c-count').textContent = `${runs.length}/${MAX_RUNS}`;
 }
 
-function renderTable() {
-  const m = METRICS[prefs.unit], cols = [...m.speeds.map((s) => ({ ...s, label: `${s.label} ${m.unit}` })), ...m.dists];
-  $('c-count').textContent = `${runs.length}/${MAX_RUNS}`;
+// Saved runs: one narrow table per group, so it fits a phone without sideways scrolling.
+let runsMode = 'speeds', openRun = null;
+export function renderRuns() {
+  const m = METRICS[prefs.unit];
+  for (const b of document.querySelectorAll('.unit-seg button')) b.setAttribute('aria-pressed', b.dataset.unit === prefs.unit);
+  for (const b of $('runs-mode').children) b.setAttribute('aria-pressed', b.dataset.mode === runsMode);
   $('c-empty').hidden = runs.length > 0;
-  $('c-table-wrap').hidden = runs.length === 0;
+  $('c-table').hidden = $('runs-hint').hidden = runs.length === 0;
+  const cols = runsMode === 'speeds'
+    ? m.speeds.map((s) => ({ label: s.label, get: (r) => r.times[s.key], fmt: fmtT, low: true }))
+    : [...m.dists.map((d) => ({ label: d.label, get: (r) => r.times[d.key], fmt: fmtT, low: true })),
+      { label: `Max. ${m.unit}`, get: (r) => r.vmax, fmt: (v) => String(Math.round(v * m.perMs)), low: false }];
   const head = document.createElement('tr');
-  for (const text of ['Titel', ...cols.map((c) => c.label), 'Höchsttempo', '']) {
+  for (const text of [runsMode === 'speeds' ? m.unit : 'Zeit bis', ...cols.map((c) => c.label)]) {
     const th = document.createElement('th'); th.textContent = text; head.append(th);
   }
   // Mark the best value of each column once there is something to compare.
-  const best = {};
-  for (const c of cols) {
-    const values = runs.map((r) => r.times[c.key]).filter(Number.isFinite);
-    if (values.length > 1) best[c.key] = Math.min(...values);
-  }
-  const speeds = runs.map((r) => r.vmax).filter(Number.isFinite);
-  const bestV = speeds.length > 1 ? Math.max(...speeds) : null;
-  const rows = runs.map((r) => {
+  const best = cols.map((c) => {
+    const values = runs.map(c.get).filter(Number.isFinite);
+    return values.length > 1 ? (c.low ? Math.min(...values) : Math.max(...values)) : null;
+  });
+  const rows = runs.flatMap((r) => {
     const tr = document.createElement('tr'), th = document.createElement('th'), date = document.createElement('small');
+    tr.className = 'run'; tr.tabIndex = 0; tr.setAttribute('aria-expanded', openRun === r.id);
     date.textContent = new Date(r.date).toLocaleDateString('de-DE');
     th.append(r.title, date);
     tr.append(th);
-    for (const c of cols) {
-      const td = document.createElement('td');
-      td.textContent = fmtT(r.times[c.key]);
-      if (Number.isFinite(r.times[c.key]) && r.times[c.key] === best[c.key]) td.className = 'best';
+    cols.forEach((c, i) => {
+      const td = document.createElement('td'), v = c.get(r);
+      td.textContent = Number.isFinite(v) ? c.fmt(v) : '–';
+      if (Number.isFinite(v) && v === best[i]) td.className = 'best';
       tr.append(td);
-    }
-    const v = document.createElement('td');
-    v.textContent = Number.isFinite(r.vmax) ? fmtV(r.vmax) : '–';
-    if (bestV !== null && r.vmax === bestV) v.className = 'best';
-    const del = document.createElement('td'), btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'del'; btn.textContent = '✕'; btn.setAttribute('aria-label', `Lauf „${r.title}“ löschen`);
-    btn.addEventListener('click', () => {
-      if (!confirm(`Lauf „${r.title}“ löschen?`)) return;
-      runs = runs.filter((x) => x.id !== r.id); store(RUNS, runs); render();
     });
-    del.append(btn);
-    tr.append(v, del);
-    return tr;
+    const toggle = () => { openRun = openRun === r.id ? null : r.id; renderRuns(); };
+    tr.addEventListener('click', toggle);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+    if (openRun !== r.id) return [tr];
+
+    const detail = document.createElement('tr'), td = document.createElement('td'), dl = document.createElement('dl'), del = document.createElement('button');
+    td.colSpan = cols.length + 1; td.className = 'detail'; dl.className = 'rows';
+    dl.append(
+      ...m.speeds.map((s) => row(`${s.label} ${m.unit}`, fmtT(r.times[s.key]))),
+      ...m.dists.map((d) => row(`Zeit bis ${d.label}`, fmtT(r.times[d.key]))),
+      row('Höchsttempo', Number.isFinite(r.vmax) ? fmtV(r.vmax) : '–'),
+      row('Strecke', Number.isFinite(r.dist) ? fmtD(r.dist) : '–'),
+    );
+    del.type = 'button'; del.className = 'del'; del.textContent = 'Diesen Lauf löschen';
+    del.addEventListener('click', () => {
+      if (!confirm(`Lauf „${r.title}“ löschen?`)) return;
+      runs = runs.filter((x) => x.id !== r.id); store(RUNS, runs); openRun = null; renderRuns(); render();
+    });
+    td.append(dl, del); detail.append(td);
+    return [tr, detail];
   });
   $('c-table').replaceChildren(head, ...rows);
 }
@@ -187,8 +203,11 @@ $('c-action').addEventListener('click', () => {
   if (measuring()) finish();
   else { state = 'armed'; samples = []; result = null; $('c-title').value = ''; syncGps(); render(); }
 });
-for (const b of $('unit').children) {
-  b.addEventListener('click', () => { prefs.unit = b.dataset.unit; store(PREFS, prefs); render(); });
+for (const b of document.querySelectorAll('.unit-seg button')) {
+  b.addEventListener('click', () => { prefs.unit = b.dataset.unit; store(PREFS, prefs); render(); renderRuns(); });
+}
+for (const b of $('runs-mode').children) {
+  b.addEventListener('click', () => { runsMode = b.dataset.mode; renderRuns(); });
 }
 $('c-save-form').addEventListener('submit', (e) => {
   e.preventDefault();
