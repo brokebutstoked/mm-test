@@ -417,6 +417,34 @@ renderBikeForm();
 renderAccessCard();
 restoreTrip();
 
+// Phone: the menu is a bottom sheet. Swipe down for a full-screen map, swipe up to bring it back to half height.
+const panel = document.querySelector('.panel');
+let swipe = null;
+function setSheet(open) {
+  panel.classList.toggle('collapsed', !open);
+  $('sheet-handle').setAttribute('aria-expanded', open);
+  if (!open) panel.scrollTop = 0;
+}
+$('sheet-handle').addEventListener('click', () => setSheet(panel.classList.contains('collapsed')));
+panel.addEventListener('touchstart', (e) => {
+  // A swipe down only closes the sheet when its content is already scrolled to the top.
+  swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, atTop: panel.scrollTop <= 0 };
+}, { passive: true });
+panel.addEventListener('touchend', (e) => {
+  if (!swipe) return;
+  const dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y, start = swipe;
+  swipe = null;
+  if (Math.abs(dy) < 40 || Math.abs(dy) < Math.abs(dx)) return;
+  const collapsed = panel.classList.contains('collapsed');
+  if (collapsed && dy < 0) setSheet(true);
+  else if (!collapsed && dy > 0 && start.atTop) setSheet(false);
+}, { passive: true });
+panel.addEventListener('transitionend', (e) => {
+  if (e.target !== panel || e.propertyName !== 'height') return;
+  map.invalidateSize();
+  if (route && !nav) drawChart();
+});
+
 // Screens follow the address (#map, #check, #runs), so the phone's back gesture works too.
 const SCREENS = ['home', 'map', 'check', 'runs'];
 let mapShown = false;
