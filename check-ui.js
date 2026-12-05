@@ -9,7 +9,7 @@ function load(key, fallback) {
 function store(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* optional */ } }
 
 const savedPrefs = load(PREFS, {});
-const prefs = { unit: savedPrefs.unit === 'mph' ? 'mph' : 'kmh', target: [0, 1, 2, 3].includes(savedPrefs.target) ? savedPrefs.target : 1 };
+const prefs = { unit: savedPrefs.unit === 'mph' ? 'mph' : 'kmh' };
 let runs = Array.isArray(load(RUNS, [])) ? load(RUNS, []).filter((r) => r && typeof r.title === 'string' && r.times) : [];
 
 let visible = false, watch = null, lock = null;
@@ -101,13 +101,13 @@ function row(label, value, cls = '') {
   return div;
 }
 // Two columns side by side: speed targets on the left, distances on the right.
-function columns(times, target = -1) {
+function columns(times) {
   const m = METRICS[prefs.unit], wrap = document.createElement('div');
   wrap.className = 'cols';
   const column = (title, items) => {
     const card = document.createElement('section'), h = document.createElement('h2'), dl = document.createElement('dl');
     card.className = 'card'; dl.className = 'rows'; h.textContent = title;
-    dl.append(...items.map((it, i) => row(it.label, Number.isFinite(times[it.key]) ? fmtT(times[it.key]) : '–', `${i === target && items === m.speeds ? 'on' : ''}${Number.isFinite(times[it.key]) ? '' : ' open'}`.trim())));
+    dl.append(...items.map((it) => row(it.label, Number.isFinite(times[it.key]) ? fmtT(times[it.key]) : '–', Number.isFinite(times[it.key]) ? '' : 'open')));
     card.append(h, dl);
     return card;
   };
@@ -121,17 +121,10 @@ const summary = (vmax, dist, elapsed) => [
 ];
 
 function render() {
-  const m = METRICS[prefs.unit], target = m.speeds[prefs.target], times = result?.times ?? {};
+  const m = METRICS[prefs.unit], times = result?.times ?? {};
   $('c-speed').textContent = speed === null ? '–' : Math.round(speed * m.perMs);
   $('c-unit').textContent = m.unit;
   for (const b of document.querySelectorAll('.unit-seg button')) b.setAttribute('aria-pressed', b.dataset.unit === prefs.unit);
-  $('targets').replaceChildren(...m.speeds.map((s, i) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.textContent = s.label; b.setAttribute('aria-pressed', i === prefs.target);
-    b.addEventListener('click', () => { prefs.target = i; store(PREFS, prefs); render(); });
-    return b;
-  }));
-
   $('c-action').textContent = measuring() ? 'Stopp' : state === 'done' ? 'Neue Messung' : 'Messung starten';
   $('c-action').classList.toggle('stop', measuring());
   const hasTime = Object.keys(times).length > 0;
@@ -144,9 +137,7 @@ function render() {
   // Results only appear once there is a run to show.
   $('c-result').hidden = !result;
   if (result) {
-    $('c-hero-label').textContent = `${target.label} ${m.unit}`;
-    $('c-hero').textContent = Number.isFinite(times[target.key]) ? fmtT(times[target.key]) : '–';
-    $('c-cols').replaceChildren(columns(times, prefs.target));
+    $('c-cols').replaceChildren(columns(times));
     $('c-run').replaceChildren(...summary(result.vmax, result.dist, elapsedNow()));
   }
 
