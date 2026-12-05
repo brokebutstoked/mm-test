@@ -83,24 +83,86 @@ export function normalizeRoute(geojson, vehicle = 'emoto') {
   };
 }
 
-// Legs where the routed way is far longer than the straight line between two neighbouring pins.
-// That usually means the map data has a gap there. The service inserts every pin as a route point.
-export function findDetours(route, points) {
-  const out = [];
-  let at = 0;
+// Which route point belongs to which pin. The routing service inserts every pin (snapped to a way) as a route point.
+function matchPins(route, points) {
+  const idx = [0];
   for (let k = 1; k < points.length; k++) {
     let next = route.coords.length - 1;
     if (k < points.length - 1) {
       let best = Infinity;
-      for (let i = at; i < route.coords.length; i++) {
+      for (let i = idx[k - 1]; i < route.coords.length; i++) {
         const d = haversine(route.coords[i], points[k]);
         if (d < best) { best = d; next = i; }
         if (d < 3) break;
       }
     }
-    const routed = route.cum[next] - route.cum[at], beeline = haversine(route.coords[at], route.coords[next]);
+    idx.push(next);
+  }
+  return idx;
+}
+
+// Legs where the routed way is far longer than the straight line between two neighbouring pins.
+// That usually means the map data has a gap there.
+export function findDetours(route, points) {
+  const idx = matchPins(route, points), out = [];
+  for (let k = 1; k < points.length; k++) {
+    const routed = route.cum[idx[k]] - route.cum[idx[k - 1]], beeline = haversine(route.coords[idx[k - 1]], route.coords[idx[k]]);
     if (!points[k - 1][2] && routed > 3 * beeline && routed - beeline > 250) out.push({ from: k - 1, routed, beeline });
-    at = next;
   }
   return out;
+}
+
+// Pins that sit away from every mapped way: the route only reaches the nearest way, not the pin.
+export function findFarPins(route, points, limit = 40) {
+  const idx = matchPins(route, points), out = [];
+  points.forEach((p, k) => {
+    const d = haversine(route.coords[idx[k]], p);
+    if (d > limit && !p[2] && !points[k - 1]?.[2]) out.push({ pin: k, distance: d });
+  });
+  return out;
+}
+
+// A pin with a third value starts a straight leg to the next pin. Everything between straight legs is routed as one group.
+export function splitGroups(points) {
+  const groups = [[points[0]]];
+  for (let i = 1; i < points.length; i++) {
+    if (points[i - 1][2]) groups.push([points[i]]); else groups.at(-1).push(points[i]);
+  }
+  return groups;
+}
+
+// Straight legs have no height data: fill in from the neighbours so they do not count as a drop to sea level.
+function fillElevation(coords, cum) {
+  const known = coords.map((c, i) => (c[2] === null ? -1 : i)).filter((i) => i >= 0);
+  if (!known.length) return;
+  coords.forEach((c, i) => {
+    if (c[2] !== null) return;
+    const before = known.findLast((k) => k < i), after = known.find((k) => k > i);
+    if (before === undefined) c[2] = coords[after][2];
+    else if (after === undefined) c[2] = coords[before][2];
+    else c[2] = coords[before][2] + (coords[after][2] - coords[before][2]) * (cum[i] - cum[before]) / ((cum[after] - cum[before]) || 1);
+  });
+}
+
+// Joins routed parts and single pins into one route. Every join is a straight leg of unknown surface.
+export function joinParts(parts) {
+  const coords = [], surface = [], access = [];
+  for (const part of parts) {
+    const first = part.coords[0];
+    let skip = 0;
+    if (coords.length) {
+      if (haversine(coords.at(-1), first) < 1) skip = 1; else { surface.push('unknown'); access.push('check'); }
+    }
+    coords.push(...part.coords.slice(skip).map((c) => [...c]));
+    surface.push(...part.surface); access.push(...part.access);
+  }
+  const cum = [0], totals = { surface: {}, access: {} };
+  for (let i = 1; i < coords.length; i++) {
+    const d = haversine(coords[i - 1], coords[i]);
+    cum.push(cum[i - 1] + d);
+    totals.surface[surface[i - 1]] = (totals.surface[surface[i - 1]] || 0) + d;
+    totals.access[access[i - 1]] = (totals.access[access[i - 1]] || 0) + d;
+  }
+  fillElevation(coords, cum);
+  return { coords, cum, surface, access, totals, distance: cum.at(-1) };
 }

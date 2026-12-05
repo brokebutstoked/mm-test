@@ -1,6 +1,6 @@
 import { PRESETS, simulate } from './energy.js';
 import { requestRoute } from './routing.js';
-import { findDetours } from './route.js';
+import { findDetours, findFarPins } from './route.js';
 import { showCheck, renderRuns } from './check-ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -114,15 +114,28 @@ function renderGaps() {
     b.type = 'button'; b.textContent = label; b.addEventListener('click', onClick);
     p.append(b); box.append(p);
   };
+  const connect = (i) => { points[i][2] = true; update(); };
+  let shown = 0;
   for (const g of findDetours(route, points)) {
+    if (shown++ >= 3) break;
     card(`Zwischen Punkt ${g.from + 1} und ${g.from + 2} kennt die Karte keine direkte Verbindung: ${dist(g.beeline)} Luftlinie, aber ${dist(g.routed)} Route.`,
-      'Direkt verbinden (Luftlinie)', () => { points[g.from][2] = true; update(); });
+      'Direkt verbinden (Luftlinie)', () => connect(g.from));
   }
-  points.forEach((p, i) => {
-    if (!p[2] || i >= points.length - 1) return;
-    card(`Punkt ${i + 1} und ${i + 2} sind per Luftlinie verbunden. Ob dort wirklich ein Weg ist, weiß die Karte nicht.`,
-      'Wieder dem Wegenetz folgen', () => { points[i].length = 2; update(); });
-  });
+  for (const f of findFarPins(route, points)) {
+    if (shown++ >= 3) break;
+    card(`Punkt ${f.pin + 1} liegt ${dist(f.distance)} neben dem nächsten Weg der Karte. Die Route erreicht ihn deshalb nicht.`,
+      'Direkt verbinden (Luftlinie)', () => connect(Math.max(0, f.pin - 1)));
+  }
+  // Straight legs, one card per connected run of pins.
+  for (let i = 0; i < points.length - 1; i++) {
+    if (!points[i][2]) continue;
+    let end = i;
+    while (end < points.length - 1 && points[end][2]) end++;
+    const from = i, to = end;
+    card(`Punkt ${from + 1} ${to - from > 1 ? 'bis' : 'und'} ${to + 1} sind per Luftlinie verbunden. Ob dort wirklich ein Weg ist, weiß die Karte nicht.`,
+      'Wieder dem Wegenetz folgen', () => { for (let k = from; k < to; k++) points[k].length = 2; update(); });
+    i = end;
+  }
 }
 
 function drawRoute() {
@@ -436,11 +449,12 @@ $('vehicle').addEventListener('change', (e) => {
 $('risk').addEventListener('change', () => { renderAccessCard(); update(); });
 map.on('click', (e) => {
   if (nav) return;
-  if (points.length >= 60) return status('Maximal 60 Punkte.', true);
+  if (points.length >= 150) return status('Maximal 150 Punkte.', true);
+  if ($('freehand').checked && points.length) points.at(-1)[2] = true;
   points.push([e.latlng.lng, e.latlng.lat]); update();
 });
 $('direct').addEventListener('change', update);
-$('undo').addEventListener('click', () => { points.pop(); update(); });
+$('undo').addEventListener('click', () => { points.pop(); if (points.length) points.at(-1).length = 2; update(); });
 $('clear').addEventListener('click', () => { points = []; update(); });
 $('gpx').addEventListener('click', exportGpx);
 renderBikeForm();

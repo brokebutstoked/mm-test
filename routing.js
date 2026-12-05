@@ -1,8 +1,9 @@
 import { buildProfile } from './profile.js';
-import { normalizeRoute } from './route.js';
+import { joinParts, normalizeRoute, splitGroups } from './route.js';
 
 const BROUTER = 'https://brouter.de/brouter';
 const profileIds = new Map();
+const routed = new Map(); // finished groups, so moving one pin does not ask for the whole tour again
 
 async function profileId(options, signal, refresh) {
   const key = JSON.stringify(options);
@@ -14,20 +15,30 @@ async function profileId(options, signal, refresh) {
   return data.profileid;
 }
 
-export async function requestRoute({ points, direct, vehicle, allowRestricted, signal }, refresh = false) {
-  const motorLegal = vehicle === 'emoto' && !allowRestricted;
-  const openTrails = vehicle === 'emoto' && allowRestricted;
-  const id = await profileId({ direct, motorLegal, openTrails }, signal, refresh);
-  const lonlats = points.map(([lon, lat]) => `${lon.toFixed(6)},${lat.toFixed(6)}`).join('|');
-  // A pin with a third value starts a straight-line leg to the next pin (bridges a gap in the map data).
-  const straight = points.map((p, i) => (p[2] && i < points.length - 1 ? i : -1)).filter((i) => i >= 0);
-  const url = `${BROUTER}?lonlats=${encodeURIComponent(lonlats)}&profile=${encodeURIComponent(id)}&alternativeidx=0&format=geojson${straight.length ? `&straight=${straight.join(',')}` : ''}`;
+async function routeGroup(group, options, vehicle, signal, refresh = false) {
+  const id = await profileId(options, signal, refresh);
+  const lonlats = group.map(([lon, lat]) => `${lon.toFixed(6)},${lat.toFixed(6)}`).join('|');
+  const key = `${JSON.stringify(options)}|${vehicle}|${lonlats}`;
+  if (routed.has(key)) return routed.get(key);
+  const url = `${BROUTER}?lonlats=${encodeURIComponent(lonlats)}&profile=${encodeURIComponent(id)}&alternativeidx=0&format=geojson`;
   const res = await fetch(url, { signal });
   const text = await res.text();
   if (!res.ok || !text.trimStart().startsWith('{')) {
-    if (!refresh && /profile/i.test(text)) return requestRoute({ points, direct, vehicle, allowRestricted, signal }, true);
+    if (!refresh && /profile/i.test(text)) return routeGroup(group, options, vehicle, signal, true);
     if (/island|not.*found|position/i.test(text)) throw new Error('Route nicht möglich. Liegen alle Punkte nahe an einem verbundenen Weg?');
     throw new Error('Der Routing-Dienst antwortet gerade nicht.');
   }
-  return normalizeRoute(JSON.parse(text), vehicle);
+  const part = normalizeRoute(JSON.parse(text), vehicle);
+  if (routed.size > 200) routed.clear();
+  routed.set(key, part);
+  return part;
+}
+
+// Pins joined by a straight leg are connected here in the app; only the stretches in between go to the routing service.
+export async function requestRoute({ points, direct, vehicle, allowRestricted, signal }) {
+  const options = { direct, motorLegal: vehicle === 'emoto' && !allowRestricted, openTrails: vehicle === 'emoto' && allowRestricted };
+  const parts = await Promise.all(splitGroups(points).map((group) => (group.length > 1
+    ? routeGroup(group, options, vehicle, signal)
+    : { coords: [[group[0][0], group[0][1], null]], surface: [], access: [] })));
+  return parts.length === 1 ? parts[0] : joinParts(parts);
 }
