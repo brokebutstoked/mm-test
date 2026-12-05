@@ -2,6 +2,7 @@ import { PRESETS, simulate } from './energy.js';
 import { requestRoute } from './routing.js';
 import { findDetours, findFarPins, simplify } from './route.js';
 import { showCheck, renderRuns } from './check-ui.js';
+import { initPlaces } from './places.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { paved: '#6f8fa8', gravel: '#f28c28', trail: '#d6483b', unknown: '#a58bd1' };
@@ -506,11 +507,16 @@ addEventListener('pointercancel', (ev) => { if (stroke && ev.pointerId === strok
 mapEl.addEventListener('touchmove', (ev) => { if (stroke?.line) ev.preventDefault(); }, { passive: false });
 mapEl.addEventListener('contextmenu', (ev) => { if ($('freehand').checked) ev.preventDefault(); });
 
-map.on('click', (e) => {
-  if (nav || Date.now() - strokeEndedAt < 500) return;
+function addPin(lng, lat) {
+  if (nav) return;
   if (points.length >= MAX_PINS) return status(`Maximal ${MAX_PINS} Punkte.`, true);
   if ($('freehand').checked && points.length) points.at(-1)[2] = true;
-  points.push([e.latlng.lng, e.latlng.lat]); update();
+  points.push([lng, lat]); update();
+}
+const places = initPlaces(map, { addRoutePin: addPin });
+map.on('click', (e) => {
+  if (nav || Date.now() - strokeEndedAt < 500 || places.consumeClick(e.latlng)) return;
+  addPin(e.latlng.lng, e.latlng.lat);
 });
 $('direct').addEventListener('change', update);
 $('undo').addEventListener('click', () => { points.pop(); if (points.length) points.at(-1).length = 2; update(); });
