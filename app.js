@@ -1,6 +1,6 @@
 import { PRESETS, simulate } from './energy.js';
 import { requestRoute } from './routing.js';
-import { bearing, findDetours, findFarPins, simplify } from './route.js';
+import { bearing, findDetours, findFarPins, kindOfSurface, simplify } from './route.js';
 import { announceAt, arrowSvg, clock, describeHint, nextHint, shownDistance, spokenDistance, zoomForSpeed } from './nav.js';
 import { showCheck, renderRuns } from './check-ui.js';
 import { initPlaces } from './places.js';
@@ -322,7 +322,7 @@ function restoreTrip() {
     $('direct').checked = saved.direct === true;
     $('risk').checked = saved.risk === true;
     renderAccessCard(); renderPins(); drawRoute(); renderStats(); renderGaps();
-    if (!route.hints) update(); // saved before turn instructions existed: fetch them
+    if (!route.hints || !route.kind) update(); // saved by an older version: fetch turn instructions and way kinds
   } catch { /* start empty */ }
 }
 
@@ -381,7 +381,9 @@ function turnNavMap() { mapEl.style.transform = `perspective(1600px) rotateX(${N
 
 function showHint(near, speed) {
   const found = nextHint(route.hints ?? [], route.cum, near.along), left = Math.max(0, route.distance - near.along);
-  const d = found && describeHint(found.hint);
+  // The way the turn leads onto: the stretch right after the turning point.
+  const onto = found && (route.kind?.[found.hint.index] ?? kindOfSurface(route.surface[found.hint.index]));
+  const d = found && describeHint(found.hint, onto);
   $('nav-icon').innerHTML = arrowSvg(d);
   $('nav-dist').textContent = shownDistance(found ? found.distance : left);
   $('nav-text').textContent = left < 25 ? 'Ziel erreicht' : d ? d.text : 'Der Route bis zum Ziel folgen';
@@ -668,7 +670,7 @@ addEventListener('hashchange', showScreen);
 showScreen();
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '05.12.2026 14:14';
+const BUILD = '05.12.2026 14:25';
 $('version').textContent = BUILD.startsWith('BUILD') ? 'Lokale Entwicklungsversion' : `Version vom ${BUILD}`;
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {

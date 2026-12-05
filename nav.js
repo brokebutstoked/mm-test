@@ -2,25 +2,30 @@
 const ORDINALS = ['erste', 'zweite', 'dritte', 'vierte', 'fünfte', 'sechste', 'siebte', 'achte'];
 // Command numbers as the routing service sends them: 2-4 left, 5-7 right, 8/9 keep, 13/14 roundabout.
 const TURNS = {
-  2: ['Links abbiegen', -90], 3: ['Leicht links abbiegen', -40], 4: ['Scharf links abbiegen', -140],
-  5: ['Rechts abbiegen', 90], 6: ['Leicht rechts abbiegen', 40], 7: ['Scharf rechts abbiegen', 140],
-  8: ['Links halten', -22], 9: ['Rechts halten', 22],
+  2: ['Links', -90], 3: ['Leicht links', -40], 4: ['Scharf links', -140],
+  5: ['Rechts', 90], 6: ['Leicht rechts', 40], 7: ['Scharf rechts', 140],
 };
+const KEEP = { 8: ['Links halten', -22], 9: ['Rechts halten', 22] };
+// What kind of way the turn leads onto. Street names are deliberately left out.
+const ONTO = { asphalt: 'die Asphaltstraße', dirt: 'die Schotterstraße', feldweg: 'den Feldweg', pfad: 'den Pfad' };
 
 // What to show and say for a hint, or null when it needs no announcement (straight on).
-export function describeHint(h) {
+// kind: the way after the turn ('asphalt', 'dirt', 'feldweg', 'pfad'), if known.
+export function describeHint(h, kind) {
   if (h.cmd === 13 || h.cmd === 14) {
     const nth = ORDINALS[h.exit - 1];
     return { kind: 'roundabout', exit: h.exit, text: nth ? `Im Kreisverkehr die ${nth} Ausfahrt nehmen` : 'Dem Kreisverkehr folgen' };
   }
   if (h.cmd === 10 || h.cmd === 11 || h.cmd === 15) return { kind: 'uturn', text: 'Bitte wenden' };
+  if (KEEP[h.cmd]) return { kind: 'turn', angle: KEEP[h.cmd][1], text: KEEP[h.cmd][0] };
   let turn = TURNS[h.cmd];
   if (!turn && ![1, 12, 16].includes(h.cmd) && Math.abs(h.angle) >= 30) {
     // Unknown command: fall back to the angle.
     const side = h.angle < 0 ? 0 : 3, a = Math.abs(h.angle);
     turn = TURNS[(a < 60 ? 3 : a < 125 ? 2 : 4) + side];
   }
-  return turn ? { kind: 'turn', angle: turn[1], text: turn[0] } : null;
+  if (!turn) return null;
+  return { kind: 'turn', angle: turn[1], text: ONTO[kind] ? `${turn[0]} auf ${ONTO[kind]} abbiegen` : `${turn[0]} abbiegen` };
 }
 
 // The next announced hint ahead of the rider and the distance to it along the route.

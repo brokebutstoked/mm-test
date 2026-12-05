@@ -21,6 +21,17 @@ export function classifySurface(t) {
   return 'unknown';
 }
 
+// Finer than the surface class, for spoken directions: an unpaved road is not a field track.
+export function classifyKind(t) {
+  const s = classifySurface(t);
+  if (s === 'paved') return 'asphalt';
+  if (s === 'trail') return 'pfad';
+  if (s === 'gravel') return t.highway === 'track' ? 'feldweg' : 'dirt';
+  return 'unknown';
+}
+// For routes saved before kinds existed.
+export const kindOfSurface = (s) => ({ paved: 'asphalt', gravel: 'feldweg', trail: 'pfad' }[s] || 'unknown');
+
 // restricted: tagged or by way type closed to motor vehicles. check: not tagged, must be verified on site.
 export function classifyAccess(t) {
   for (const key of ['motorcycle', 'motor_vehicle', 'vehicle']) {
@@ -61,12 +72,13 @@ export function normalizeRoute(geojson, vehicle = 'emoto') {
   const [iLon, iLat, iTags] = ['Longitude', 'Latitude', 'WayTags'].map((n) => head.indexOf(n));
   const rows = messages.slice(1).map((r) => ({ lon: +r[iLon] / 1e6, lat: +r[iLat] / 1e6, tags: parseTags(r[iTags]) }));
 
-  const cum = [0], surface = [], access = [];
+  const cum = [0], surface = [], access = [], kind = [];
   let row = 0;
   for (let i = 1; i < coords.length; i++) {
     cum.push(cum[i - 1] + haversine(coords[i - 1], coords[i]));
     const tags = rows[Math.min(row, rows.length - 1)]?.tags ?? {};
     surface.push(classifySurface(tags));
+    kind.push(classifyKind(tags));
     access.push(accessOf(tags));
     const end = rows[row];
     if (end && Math.abs(end.lon - coords[i][0]) < 2e-6 && Math.abs(end.lat - coords[i][1]) < 2e-6) row++;
@@ -82,7 +94,7 @@ export function normalizeRoute(geojson, vehicle = 'emoto') {
     .filter((h) => Number.isInteger(h.index) && h.index > 0 && h.index < coords.length);
   return {
     coords: coords.map(([lon, lat, ele]) => [lon, lat, ele ?? null]),
-    cum, surface, access, totals, distance: cum.at(-1), hints,
+    cum, surface, access, kind, totals, distance: cum.at(-1), hints,
   };
 }
 
@@ -169,16 +181,17 @@ function geometryHints(coords, cum, surface) {
 
 // Joins routed parts and single pins into one route. Every join is a straight leg of unknown surface.
 export function joinParts(parts) {
-  const coords = [], surface = [], access = [], hints = [];
+  const coords = [], surface = [], access = [], kind = [], hints = [];
   for (const part of parts) {
     const first = part.coords[0];
     let skip = 0;
     if (coords.length) {
-      if (haversine(coords.at(-1), first) < 1) skip = 1; else { surface.push('unknown'); access.push('check'); }
+      if (haversine(coords.at(-1), first) < 1) skip = 1; else { surface.push('unknown'); access.push('check'); kind.push('unknown'); }
     }
     for (const h of part.hints ?? []) hints.push({ ...h, index: h.index + coords.length - skip });
     coords.push(...part.coords.slice(skip).map((c) => [...c]));
     surface.push(...part.surface); access.push(...part.access);
+    kind.push(...(part.kind ?? part.surface.map(kindOfSurface)));
   }
   const cum = [0], totals = { surface: {}, access: {} };
   for (let i = 1; i < coords.length; i++) {
@@ -191,7 +204,7 @@ export function joinParts(parts) {
   const taken = new Set(hints.map((h) => h.index));
   hints.push(...geometryHints(coords, cum, surface).filter((h) => !taken.has(h.index)));
   hints.sort((a, b) => a.index - b.index);
-  return { coords, cum, surface, access, totals, distance: cum.at(-1), hints };
+  return { coords, cum, surface, access, kind, totals, distance: cum.at(-1), hints };
 }
 
 // Thins out a traced line (Douglas-Peucker). pts are [x, y] in any flat unit, tol in the same unit.
