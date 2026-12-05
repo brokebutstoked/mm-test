@@ -1,5 +1,6 @@
 import { PRESETS, simulate } from './energy.js';
 import { requestRoute } from './routing.js';
+import { findDetours } from './route.js';
 import { showCheck, renderRuns } from './check-ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -71,7 +72,7 @@ function renderPins() {
   points.forEach((p, i) => {
     const icon = L.divIcon({ className: '', html: `<div class="pin">${i + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
     const m = L.marker([p[1], p[0]], { icon, draggable: true, title: 'Ziehen zum Verschieben, Rechtsklick zum Löschen' }).addTo(pinLayer);
-    m.on('dragend', () => { const g = m.getLatLng(); points[i] = [g.lng, g.lat]; update(); });
+    m.on('dragend', () => { const g = m.getLatLng(); points[i] = points[i][2] ? [g.lng, g.lat, true] : [g.lng, g.lat]; update(); });
     m.on('contextmenu', () => { points.splice(i, 1); update(); });
   });
 }
@@ -83,7 +84,7 @@ async function update() {
   if (points.length < 2) {
     route = null; routeLayer.clearLayers(); map.removeLayer(cursor);
     $('result').hidden = true; $('chart-wrap').hidden = true; map.invalidateSize();
-    saveTrip();
+    saveTrip(); renderGaps();
     status(points.length ? 'Setze einen weiteren Punkt.' : '');
     return;
   }
@@ -92,13 +93,36 @@ async function update() {
   try {
     const data = await requestRoute({ points, direct: $('direct').checked, vehicle: bike.type, allowRestricted: bike.type === 'emoto' && $('risk').checked, signal: controller.signal });
     if (id !== requestId) return;
-    route = data; status(''); drawRoute(); renderStats(); saveTrip();
+    route = data; status(''); drawRoute(); renderStats(); saveTrip(); renderGaps();
   } catch (err) {
     if (err.name === 'AbortError' || id !== requestId) return;
     const legalOnly = bike.type === 'emoto' && !$('risk').checked;
     const offline = err instanceof TypeError ? 'Keine Verbindung zum Routing-Dienst.' : err.message;
     status(`${offline}${legalOnly ? ' Eventuell gibt es hier keine für E-Motos erlaubte Verbindung.' : ''}`, true);
   }
+}
+
+// Map data sometimes lacks a short link between two ways. Offer to bridge such a leg with a straight line.
+function renderGaps() {
+  const box = $('gaps');
+  box.replaceChildren();
+  if (!route) return;
+  const dist = (m) => (m >= 1000 ? `${fmt(m / 1000, 1)} km` : `${fmt(m)} m`);
+  const card = (text, label, onClick) => {
+    const p = document.createElement('p'), b = document.createElement('button');
+    p.className = 'warn'; p.textContent = text;
+    b.type = 'button'; b.textContent = label; b.addEventListener('click', onClick);
+    p.append(b); box.append(p);
+  };
+  for (const g of findDetours(route, points)) {
+    card(`Zwischen Punkt ${g.from + 1} und ${g.from + 2} kennt die Karte keine direkte Verbindung: ${dist(g.beeline)} Luftlinie, aber ${dist(g.routed)} Route.`,
+      'Direkt verbinden (Luftlinie)', () => { points[g.from][2] = true; update(); });
+  }
+  points.forEach((p, i) => {
+    if (!p[2] || i >= points.length - 1) return;
+    card(`Punkt ${i + 1} und ${i + 2} sind per Luftlinie verbunden. Ob dort wirklich ein Weg ist, weiß die Karte nicht.`,
+      'Wieder dem Wegenetz folgen', () => { points[i].length = 2; update(); });
+  });
 }
 
 function drawRoute() {
@@ -267,7 +291,7 @@ function restoreTrip() {
     points = saved.points; route = saved.route;
     $('direct').checked = saved.direct === true;
     $('risk').checked = saved.risk === true;
-    renderAccessCard(); renderPins(); drawRoute(); renderStats();
+    renderAccessCard(); renderPins(); drawRoute(); renderStats(); renderGaps();
   } catch { /* start empty */ }
 }
 

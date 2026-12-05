@@ -19,7 +19,9 @@ export async function requestRoute({ points, direct, vehicle, allowRestricted, s
   const openTrails = vehicle === 'emoto' && allowRestricted;
   const id = await profileId({ direct, motorLegal, openTrails }, signal, refresh);
   const lonlats = points.map(([lon, lat]) => `${lon.toFixed(6)},${lat.toFixed(6)}`).join('|');
-  const url = `${BROUTER}?lonlats=${encodeURIComponent(lonlats)}&profile=${encodeURIComponent(id)}&alternativeidx=0&format=geojson`;
+  // A pin with a third value starts a straight-line leg to the next pin (bridges a gap in the map data).
+  const straight = points.map((p, i) => (p[2] && i < points.length - 1 ? i : -1)).filter((i) => i >= 0);
+  const url = `${BROUTER}?lonlats=${encodeURIComponent(lonlats)}&profile=${encodeURIComponent(id)}&alternativeidx=0&format=geojson${straight.length ? `&straight=${straight.join(',')}` : ''}`;
   const res = await fetch(url, { signal });
   const text = await res.text();
   if (!res.ok || !text.trimStart().startsWith('{')) {

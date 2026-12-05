@@ -82,3 +82,25 @@ export function normalizeRoute(geojson, vehicle = 'emoto') {
     cum, surface, access, totals, distance: cum.at(-1),
   };
 }
+
+// Legs where the routed way is far longer than the straight line between two neighbouring pins.
+// That usually means the map data has a gap there. The service inserts every pin as a route point.
+export function findDetours(route, points) {
+  const out = [];
+  let at = 0;
+  for (let k = 1; k < points.length; k++) {
+    let next = route.coords.length - 1;
+    if (k < points.length - 1) {
+      let best = Infinity;
+      for (let i = at; i < route.coords.length; i++) {
+        const d = haversine(route.coords[i], points[k]);
+        if (d < best) { best = d; next = i; }
+        if (d < 3) break;
+      }
+    }
+    const routed = route.cum[next] - route.cum[at], beeline = haversine(route.coords[at], route.coords[next]);
+    if (!points[k - 1][2] && routed > 3 * beeline && routed - beeline > 250) out.push({ from: k - 1, routed, beeline });
+    at = next;
+  }
+  return out;
+}
