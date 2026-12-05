@@ -61,6 +61,9 @@ const EN = {
   'Maximal {n} Punkte.': 'At most {n} points.',
   'Alle {n} Punkte und die Route löschen?': 'Delete all {n} points and the route?',
   'Freihand: Tippen setzt eine gerade Linie. Halten und ziehen zeichnet den Weg nach.': 'Freehand: a tap sets a straight line. Hold and drag to trace the way.',
+  'Strecke bearbeiten': 'Edit route', '✎ Bearbeiten': '✎ Edit',
+  'Strecke ist fertig und gegen Verstellen gesichert. Zum Ändern „Strecke bearbeiten“ aufklappen.': 'The route is finished and protected against changes. Open "Edit route" to change it.',
+  'Strecke ist gesichert. Tippe auf „✎ Bearbeiten“, um sie zu ändern.': 'The route is protected. Tap "✎ Edit" to change it.',
   // tools on the map
   '↶ Punkt': '↶ Point', 'Freihand': 'Freehand', 'Direkt': 'Direct', 'Orte': 'Places', '+ Spot': '+ Spot', 'Abbrechen': 'Cancel',
   'Werkzeuge für die Karte': 'Map tools',

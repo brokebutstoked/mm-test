@@ -41,16 +41,20 @@
     <section>
       <label class="soc" for="soc"><span>Akku jetzt</span><output id="soc-out" for="soc">100 %</output></label>
       <input id="soc" type="range" min="5" max="100" step="5" value="100" autocomplete="off">
-      <div class="row">
-        <button id="undo-menu" type="button">Letzten Punkt löschen</button>
-        <button id="clear" type="button">Alle Punkte löschen</button>
-      </div>
-      <div id="gaps"></div>
-      <div id="access-card" class="info-card">
-        <strong id="card-title"></strong>
-        <p id="card-text"></p>
-        <label id="risk-label" class="check"><input id="risk" type="checkbox" autocomplete="off"> Wanderwege und gesperrte Wege nutzen, auf eigenes Risiko</label>
-      </div>
+      <details id="edit-box" class="edit-box" open>
+        <summary>Strecke bearbeiten</summary>
+        <div class="row" style="margin-top:0">
+          <button id="undo-menu" type="button">Letzten Punkt löschen</button>
+          <button id="clear" type="button">Alle Punkte löschen</button>
+        </div>
+        <div id="gaps"></div>
+        <div id="access-card" class="info-card">
+          <strong id="card-title"></strong>
+          <p id="card-text"></p>
+          <label id="risk-label" class="check"><input id="risk" type="checkbox" autocomplete="off"> Wanderwege und gesperrte Wege nutzen, auf eigenes Risiko</label>
+        </div>
+      </details>
+      <p id="edit-note" class="hint" style="margin-left:0" hidden>Strecke ist fertig und gegen Verstellen gesichert. Zum Ändern „Strecke bearbeiten“ aufklappen.</p>
     </section>
 
     <section id="result" hidden>
@@ -104,6 +108,7 @@
         <label class="chip"><input id="direct" type="checkbox"><span>Direkt</span></label>
         <button id="places-toggle" class="chip" type="button" aria-expanded="false">Orte</button>
         <button id="spot-add" class="chip" type="button">+ Spot</button>
+        <button id="edit-chip" class="chip" type="button">✎ Bearbeiten</button>
       </div>
     </div>
     <div id="nav" hidden>

@@ -82,13 +82,29 @@ function setVehicle(type) {
   return changed;
 }
 
+// Editing can be folded away once the route is finished. Then nothing on the map changes the route by accident.
+const EDIT = 'motomaps.editing';
+let editing = true;
+try { editing = localStorage.getItem(EDIT) !== 'off'; } catch { /* default: editing */ }
+function setEditing(on) {
+  editing = on;
+  $('edit-box').open = on;
+  $('edit-note').hidden = on;
+  document.body.classList.toggle('locked', !on);
+  if (!on && $('freehand').checked) { $('freehand').checked = false; $('tool-note').textContent = ''; }
+  try { localStorage.setItem(EDIT, on ? 'on' : 'off'); } catch { /* optional */ }
+  renderPins();
+}
+$('edit-box').addEventListener('toggle', () => { if ($('edit-box').open !== editing) setEditing($('edit-box').open); });
+$('edit-chip').addEventListener('click', () => setEditing(true));
+
 function renderPins() {
   pinLayer.clearLayers();
   points.forEach((p, i) => {
     const icon = L.divIcon({ className: '', html: `<div class="pin">${i + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
-    const m = L.marker([p[1], p[0]], { icon, draggable: true, title: t('Ziehen zum Verschieben, Rechtsklick zum Löschen') }).addTo(pinLayer);
+    const m = L.marker([p[1], p[0]], { icon, draggable: editing, title: editing ? t('Ziehen zum Verschieben, Rechtsklick zum Löschen') : '' }).addTo(pinLayer);
     m.on('dragend', () => { const g = m.getLatLng(); points[i] = points[i][2] ? [g.lng, g.lat, points[i][2]] : [g.lng, g.lat]; update(); });
-    m.on('contextmenu', () => { points.splice(i, 1); update(); });
+    m.on('contextmenu', () => { if (editing) { points.splice(i, 1); update(); } });
   });
 }
 
@@ -597,6 +613,10 @@ mapEl.addEventListener('contextmenu', (ev) => { if ($('freehand').checked) ev.pr
 
 function addPin(lng, lat) {
   if (nav) return;
+  if (!editing) {
+    $('tool-note').textContent = t('Strecke ist gesichert. Tippe auf „✎ Bearbeiten“, um sie zu ändern.');
+    return setTimeout(() => { $('tool-note').textContent = ''; }, 4000);
+  }
   if (points.length >= MAX_PINS) return status(t('Maximal {n} Punkte.', { n: MAX_PINS }), true);
   if ($('freehand').checked && points.length) points.at(-1)[2] = true;
   points.push([lng, lat]); update();
@@ -620,6 +640,7 @@ $('gpx').addEventListener('click', exportGpx);
 renderBikeForm();
 renderAccessCard();
 restoreTrip();
+setEditing(editing);
 
 // Phone: the menu is a bottom sheet. Swipe down for a full-screen map, swipe up to bring it back to half height.
 const panel = document.querySelector('.panel');
@@ -673,7 +694,7 @@ addEventListener('hashchange', showScreen);
 showScreen();
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '05.12.2026 14:32';
+const BUILD = '05.12.2026 18:27';
 $('version').textContent = BUILD.startsWith('BUILD') ? t('Lokale Entwicklungsversion') : t('Version vom {build}', { build: BUILD });
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {

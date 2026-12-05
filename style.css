@@ -101,6 +101,13 @@ label.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; marg
 label.chip span { padding: 11px 11px; border-radius: 999px; }
 label.chip input:checked + span, .chip[aria-expanded=true], .chip.active { background: var(--accent); color: #15181a; }
 label.chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.edit-box { padding: 0; border-top: 0; margin-top: 12px; }
+.edit-box > summary { padding: 10px 12px; margin: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.edit-box[open] > summary { margin-bottom: 10px; }
+/* Route finished: the editing tools leave the map, only places and the way back to editing stay. */
+#edit-chip { display: none; }
+body.locked #edit-chip { display: inline-flex; }
+body.locked .chips > :not(#places-toggle):not(#edit-chip) { display: none; }
 .map-notes { display: grid; gap: 4px; justify-items: start; padding: 0 8px; pointer-events: none; }
 .map-notes p { margin: 0; padding: 6px 10px; border-radius: 8px; background: #15181aee; color: var(--text); font-size: 13px; }
 .map-notes p:empty { display: none; }
