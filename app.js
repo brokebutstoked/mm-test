@@ -523,7 +523,7 @@ $('freehand').addEventListener('change', () => {
   $('tool-note').textContent = $('freehand').checked ? 'Freihand: Tippen setzt eine gerade Linie. Halten und ziehen zeichnet den Weg nach.' : '';
   if ($('freehand').checked) setTimeout(() => { $('tool-note').textContent = ''; }, 6000);
 });
-$('undo').addEventListener('click', () => { points.pop(); if (points.length) points.at(-1).length = 2; update(); });
+for (const id of ['undo', 'undo-menu']) $(id).addEventListener('click', () => { points.pop(); if (points.length) points.at(-1).length = 2; update(); });
 $('clear').addEventListener('click', () => {
   if (points.length > 2 && !confirm(`Alle ${points.length} Punkte und die Route löschen?`)) return;
   points = []; update();
@@ -585,7 +585,7 @@ addEventListener('hashchange', showScreen);
 showScreen();
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '05.12.2026 09:51';
+const BUILD = '05.12.2026 09:55';
 $('version').textContent = BUILD.startsWith('BUILD') ? 'Lokale Entwicklungsversion' : `Version vom ${BUILD}`;
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {

@@ -35,7 +35,10 @@
     <header><h1>MotoMaps</h1><p>Tippe auf die Karte, um Punkte zu setzen. Die Werkzeuge liegen unten auf der Karte.</p></header>
 
     <section>
-      <button id="clear" type="button">Neue Route (alle Punkte löschen)</button>
+      <div class="row" style="margin-top:0">
+        <button id="undo-menu" type="button">Letzten Punkt löschen</button>
+        <button id="clear" type="button">Alle Punkte löschen</button>
+      </div>
       <div id="gaps"></div>
       <div id="access-card" class="info-card">
         <strong id="card-title"></strong>
@@ -90,7 +93,7 @@
         <label class="check"><input id="spots-on" type="checkbox" autocomplete="off"> ⭐ Meine Spots <span id="spot-count" class="muted"></span></label>
       </div>
       <div class="chips" role="toolbar" aria-label="Werkzeuge für die Karte">
-        <button id="undo" class="chip" type="button" aria-label="Letzten Punkt löschen">↶</button>
+        <button id="undo" class="chip" type="button" aria-label="Letzten Punkt löschen">↶ Punkt</button>
         <label class="chip"><input id="freehand" type="checkbox" autocomplete="off"><span>Freihand</span></label>
         <label class="chip"><input id="direct" type="checkbox"><span>Direkt</span></label>
         <button id="places-toggle" class="chip" type="button" aria-expanded="false">Orte</button>

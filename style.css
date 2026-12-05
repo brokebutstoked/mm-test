@@ -78,12 +78,12 @@ label input, label select { margin-top: 3px; }
 main:has(#chart-wrap:not([hidden])) .map-tools { bottom: 192px; }
 .map-tools > * { pointer-events: auto; }
 .map-tools > .map-notes { pointer-events: none; }
-.chips { display: flex; gap: 6px; justify-content: safe center; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
-.chip { flex: none; width: auto; display: inline-flex; align-items: center; padding: 11px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 5px #0008; cursor: pointer; }
+.chip { flex: none; width: auto; display: inline-flex; align-items: center; padding: 11px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 5px #0008; cursor: pointer; }
 label.chip { padding: 0; color: var(--text); }
 label.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-label.chip span { padding: 11px 13px; border-radius: 999px; }
+label.chip span { padding: 11px 11px; border-radius: 999px; }
 label.chip input:checked + span, .chip[aria-expanded=true], .chip.active { background: var(--accent); color: #15181a; }
 label.chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-notes { display: grid; gap: 4px; justify-items: start; padding: 0 8px; pointer-events: none; }
