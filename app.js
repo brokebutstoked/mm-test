@@ -519,6 +519,10 @@ map.on('click', (e) => {
   addPin(e.latlng.lng, e.latlng.lat);
 });
 $('direct').addEventListener('change', update);
+$('freehand').addEventListener('change', () => {
+  $('tool-note').textContent = $('freehand').checked ? 'Freihand: Tippen setzt eine gerade Linie. Halten und ziehen zeichnet den Weg nach.' : '';
+  if ($('freehand').checked) setTimeout(() => { $('tool-note').textContent = ''; }, 6000);
+});
 $('undo').addEventListener('click', () => { points.pop(); if (points.length) points.at(-1).length = 2; update(); });
 $('clear').addEventListener('click', () => { points = []; update(); });
 $('gpx').addEventListener('click', exportGpx);

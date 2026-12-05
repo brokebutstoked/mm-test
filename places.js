@@ -155,7 +155,8 @@ export function initPlaces(map, { addRoutePin }) {
   }
   function setPlacing(on) {
     placing = on;
-    $('spot-add').textContent = on ? 'Abbrechen' : 'Eigenen Spot setzen';
+    $('spot-add').textContent = on ? 'Abbrechen' : '+ Spot';
+    $('spot-add').classList.toggle('active', on);
     note(on ? 'Tippe auf die Karte, wo dein Spot liegen soll.' : '');
   }
 
@@ -173,6 +174,11 @@ export function initPlaces(map, { addRoutePin }) {
   $('spots-on').checked = prefs.spots;
   $('spots-on').addEventListener('change', () => { prefs.spots = $('spots-on').checked; store(PREFS, prefs); drawSpots(); });
   $('spot-add').addEventListener('click', () => setPlacing(!placing));
+  $('places-toggle').addEventListener('click', () => {
+    const open = $('places-pop').hidden;
+    $('places-pop').hidden = !open;
+    $('places-toggle').setAttribute('aria-expanded', open);
+  });
   map.on('moveend', refreshSoon);
   drawSpots();
   refresh();

@@ -30,17 +30,9 @@
   <div id="view-map" class="view" hidden>
   <aside class="panel">
     <button id="sheet-handle" class="sheet-handle" type="button" aria-expanded="true" aria-label="Menü ein- oder ausklappen"><span></span></button>
-    <header><h1>MotoMaps</h1><p>Klicke auf die Karte, um Punkte zu setzen.</p></header>
+    <header><h1>MotoMaps</h1><p>Tippe auf die Karte, um Punkte zu setzen. Die Werkzeuge liegen unten auf der Karte.</p></header>
 
     <section>
-      <label class="check"><input id="direct" type="checkbox"> Direkteste Route (Feldweg statt Umweg)</label>
-      <label class="check" style="margin-top:8px"><input id="freehand" type="checkbox" autocomplete="off"> Freihand: neue Punkte per Luftlinie verbinden</label>
-      <p class="hint">Für Wege, die du auf dem Satellitenbild siehst, die in der Karte aber fehlen. Tippen setzt einen Punkt mit gerader Linie. Gedrückt halten und ziehen zeichnet den Weg nach.</p>
-      <div class="row">
-        <button id="undo" type="button">Letzten Punkt löschen</button>
-        <button id="clear" type="button">Alles löschen</button>
-      </div>
-      <p id="status" role="status"></p>
       <div id="gaps"></div>
       <div id="access-card" class="info-card">
         <strong id="card-title"></strong>
@@ -64,15 +56,8 @@
       <p id="access" class="warn" hidden></p>
       <button id="nav-start" class="primary" type="button">Fahrt starten</button>
       <button id="gpx" type="button">GPX exportieren</button>
+      <button id="clear" type="button" style="margin-top:8px">Alle Punkte löschen</button>
     </section>
-
-    <details open>
-      <summary>Orte auf der Karte</summary>
-      <div id="place-cats" class="checks"></div>
-      <label class="check" style="margin-top:12px"><input id="spots-on" type="checkbox" autocomplete="off"> ⭐ Meine Spots <span id="spot-count" class="muted"></span></label>
-      <button id="spot-add" type="button" style="margin-top:10px">Eigenen Spot setzen</button>
-      <p id="places-note" class="hint" role="status" style="margin-left:0"></p>
-    </details>
 
     <details open>
       <summary>Mein Bike</summary>
@@ -92,6 +77,24 @@
   <main>
     <div id="map"></div>
     <a class="back back-float" href="#" aria-label="Zurück zum Start"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <div class="map-tools">
+      <div class="map-notes">
+        <p id="status" role="status"></p>
+        <p id="tool-note" role="status"></p>
+        <p id="places-note" role="status"></p>
+      </div>
+      <div id="places-pop" class="map-pop" hidden>
+        <div id="place-cats" class="checks"></div>
+        <label class="check"><input id="spots-on" type="checkbox" autocomplete="off"> ⭐ Meine Spots <span id="spot-count" class="muted"></span></label>
+      </div>
+      <div class="chips" role="toolbar" aria-label="Werkzeuge für die Karte">
+        <button id="undo" class="chip" type="button" aria-label="Letzten Punkt löschen">↶</button>
+        <label class="chip"><input id="freehand" type="checkbox" autocomplete="off"><span>Freihand</span></label>
+        <label class="chip"><input id="direct" type="checkbox"><span>Direkt</span></label>
+        <button id="places-toggle" class="chip" type="button" aria-expanded="false">Orte</button>
+        <button id="spot-add" class="chip" type="button">+ Spot</button>
+      </div>
+    </div>
     <div id="nav" hidden>
       <p id="nav-warn" role="alert" hidden></p>
       <div class="nav-card">
