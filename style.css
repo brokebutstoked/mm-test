@@ -59,13 +59,25 @@ button:hover { border-color: var(--accent); }
 .info-card .check { font-size: 13px; }
 main { position: relative; }
 button.primary { margin-bottom: 8px; background: var(--accent); border-color: var(--accent); color: #15181a; font-weight: 700; }
-#nav { position: absolute; inset: auto 0 0 0; z-index: 1000; padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); pointer-events: none; }
+#nav { position: absolute; inset: 0; z-index: 1000; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
 #nav[hidden], #nav-warn[hidden] { display: none; }
+#nav > * { pointer-events: auto; }
+.nav-top { display: flex; align-items: center; gap: 12px; margin: max(8px, env(safe-area-inset-top)) 8px 0; padding: 10px 14px; border-radius: 12px; background: #17633b; color: #fff; box-shadow: 0 2px 8px #000a; }
+.nav-icon { flex: none; width: 56px; height: 56px; }
+.nav-turn { min-width: 0; display: grid; }
+.nav-turn strong { font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.nav-turn span { font-size: 17px; font-weight: 600; }
+.nav-me { position: absolute; left: 50%; top: 68%; width: 0; height: 0; margin: -22px 0 0 -15px; border-left: 15px solid transparent; border-right: 15px solid transparent; border-bottom: 34px solid #2f8cff; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 2px 3px #000a); pointer-events: none; }
+.nav-bottom { padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 #nav-warn { margin: 0 0 8px; padding: 10px 12px; border-radius: 6px; background: var(--no); color: #fff; font-weight: 700; }
-.nav-card { pointer-events: auto; padding: 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
+.nav-card { padding: 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
 .nav-card dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0; }
 .nav-card dt { color: var(--muted); font-size: 11px; }
 .nav-card dd { margin: 0; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Follow view: the map is an oversized square, turned to the direction of travel and tilted back. */
+body.navigating main { overflow: hidden; background: #0d1114; }
+body.navigating #map { position: absolute; flex: none; pointer-events: none; transition: transform .9s linear; will-change: transform; }
+body.navigating .leaflet-control-container { display: none; }
 #nav-msg { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 body.navigating .panel, body.navigating #chart-wrap, body.navigating .back-float, body.navigating .map-tools { display: none; }
 body.navigating main { height: 100%; }

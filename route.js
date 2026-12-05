@@ -77,9 +77,12 @@ export function normalizeRoute(geojson, vehicle = 'emoto') {
     totals.surface[surface[i]] = (totals.surface[surface[i]] || 0) + d;
     totals.access[access[i]] = (totals.access[access[i]] || 0) + d;
   }
+  // Turn instructions from the routing service: [point index, command, roundabout exit, distance, angle].
+  const hints = (feature.properties.voicehints ?? []).map(([index, cmd, exit, , angle]) => ({ index, cmd, exit, angle }))
+    .filter((h) => Number.isInteger(h.index) && h.index > 0 && h.index < coords.length);
   return {
     coords: coords.map(([lon, lat, ele]) => [lon, lat, ele ?? null]),
-    cum, surface, access, totals, distance: cum.at(-1),
+    cum, surface, access, totals, distance: cum.at(-1), hints,
   };
 }
 
@@ -144,15 +147,36 @@ function fillElevation(coords, cum) {
   });
 }
 
+export function bearing(a, b) {
+  const r = Math.PI / 180, dLon = (b[0] - a[0]) * r;
+  const y = Math.sin(dLon) * Math.cos(b[1] * r), x = Math.cos(a[1] * r) * Math.sin(b[1] * r) - Math.sin(a[1] * r) * Math.cos(b[1] * r) * Math.cos(dLon);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+// Signed change of direction at b, in degrees: negative is left, positive is right.
+export function turnAngle(a, b, c) { return ((bearing(b, c) - bearing(a, b) + 540) % 360) - 180; }
+
+// Hand-made legs come without instructions from the routing service: derive them from the bends.
+function geometryHints(coords, cum, surface) {
+  const out = [];
+  for (let i = 1; i < coords.length - 1; i++) {
+    if (surface[i - 1] !== 'unknown' && surface[i] !== 'unknown') continue;
+    if (cum[i] - cum[i - 1] < 6 || cum[i + 1] - cum[i] < 6) continue;
+    const angle = turnAngle(coords[i - 1], coords[i], coords[i + 1]), a = Math.abs(angle);
+    if (a >= 40) out.push({ index: i, cmd: (a < 60 ? 3 : a < 125 ? 2 : 4) + (angle < 0 ? 0 : 3), exit: 0, angle: Math.round(angle) });
+  }
+  return out;
+}
+
 // Joins routed parts and single pins into one route. Every join is a straight leg of unknown surface.
 export function joinParts(parts) {
-  const coords = [], surface = [], access = [];
+  const coords = [], surface = [], access = [], hints = [];
   for (const part of parts) {
     const first = part.coords[0];
     let skip = 0;
     if (coords.length) {
       if (haversine(coords.at(-1), first) < 1) skip = 1; else { surface.push('unknown'); access.push('check'); }
     }
+    for (const h of part.hints ?? []) hints.push({ ...h, index: h.index + coords.length - skip });
     coords.push(...part.coords.slice(skip).map((c) => [...c]));
     surface.push(...part.surface); access.push(...part.access);
   }
@@ -164,7 +188,10 @@ export function joinParts(parts) {
     totals.access[access[i - 1]] = (totals.access[access[i - 1]] || 0) + d;
   }
   fillElevation(coords, cum);
-  return { coords, cum, surface, access, totals, distance: cum.at(-1) };
+  const taken = new Set(hints.map((h) => h.index));
+  hints.push(...geometryHints(coords, cum, surface).filter((h) => !taken.has(h.index)));
+  hints.sort((a, b) => a.index - b.index);
+  return { coords, cum, surface, access, totals, distance: cum.at(-1), hints };
 }
 
 // Thins out a traced line (Douglas-Peucker). pts are [x, y] in any flat unit, tol in the same unit.

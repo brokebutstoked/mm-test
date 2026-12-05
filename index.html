@@ -103,18 +103,25 @@
       </div>
     </div>
     <div id="nav" hidden>
-      <p id="nav-warn" role="alert" hidden></p>
-      <div class="nav-card">
-        <dl>
-          <div><dt>Noch</dt><dd id="nav-left">–</dd></div>
-          <div><dt>Anstieg</dt><dd id="nav-up">–</dd></div>
-          <div><dt>Tempo</dt><dd id="nav-speed">–</dd></div>
-          <div><dt>Akku nötig</dt><dd id="nav-wh">–</dd></div>
-        </dl>
-        <p id="nav-msg" role="status">Suche GPS …</p>
-        <div class="row">
-          <button id="nav-center" type="button">Zentrieren</button>
-          <button id="nav-stop" type="button">Beenden</button>
+      <div class="nav-top">
+        <div id="nav-icon" class="nav-icon"></div>
+        <div class="nav-turn"><strong id="nav-dist">–</strong><span id="nav-text" role="status">Suche GPS …</span></div>
+      </div>
+      <div class="nav-me" aria-hidden="true"></div>
+      <div class="nav-bottom">
+        <p id="nav-warn" role="alert" hidden></p>
+        <div class="nav-card">
+          <dl>
+            <div><dt>Fahrzeit</dt><dd id="nav-clock">0:00:00</dd></div>
+            <div><dt>Noch</dt><dd id="nav-left">–</dd></div>
+            <div><dt>Tempo</dt><dd id="nav-speed">–</dd></div>
+            <div><dt>Akku nötig</dt><dd id="nav-wh">–</dd></div>
+          </dl>
+          <p id="nav-msg" role="status">Suche GPS …</p>
+          <div class="row">
+            <button id="nav-sound" type="button" aria-pressed="true">Ansagen: an</button>
+            <button id="nav-stop" type="button">Beenden</button>
+          </div>
         </div>
       </div>
     </div>

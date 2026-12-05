@@ -32,6 +32,9 @@ export function buildProfile({ direct, motorLegal, openTrails = false }) {
   return `---context:global
 assign processUnusedTags = true
 assign validForCars = true
+assign turnInstructionMode = 2
+assign turnInstructionCatchingRange = 40
+assign turnInstructionRoundabouts = true
 assign downhillcost = 0
 assign downhillcutoff = 1.5
 assign uphillcost = ${direct ? 0 : 40}

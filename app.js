@@ -1,6 +1,7 @@
 import { PRESETS, simulate } from './energy.js';
 import { requestRoute } from './routing.js';
-import { findDetours, findFarPins, simplify } from './route.js';
+import { bearing, findDetours, findFarPins, simplify } from './route.js';
+import { announceAt, arrowSvg, clock, describeHint, nextHint, shownDistance, spokenDistance, zoomForSpeed } from './nav.js';
 import { showCheck, renderRuns } from './check-ui.js';
 import { initPlaces } from './places.js';
 
@@ -14,7 +15,7 @@ const SOC = 'motomaps.soc';
 
 const map = L.map('map', { zoomControl: false }).setView([51.1, 10.4], 6);
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
-const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17, subdomains: 'abc', attribution: '© OpenStreetMap, SRTM, © OpenTopoMap (CC-BY-SA)' });
+const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 19, maxNativeZoom: 17, subdomains: 'abc', attribution: '© OpenStreetMap, SRTM, © OpenTopoMap (CC-BY-SA)' });
 const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Luftbild © Esri, Maxar, Earthstar Geographics' });
 const LAYERS = { 'Topo (zeigt Feldwege)': topo, Satellit: satellite, Straßenkarte: osm };
 const LAYER = 'motomaps.layer';
@@ -151,24 +152,27 @@ function renderGaps() {
   }
 }
 
-function drawRoute() {
+// from: { i, lat, lon } draws only what lies ahead of that spot on segment i (the ridden part disappears).
+function drawRoute(from = null) {
   routeLayer.clearLayers();
-  const latlngs = route.coords.map((c) => [c[1], c[0]]);
-  L.polyline(latlngs, { color: '#111', weight: 8, opacity: 0.55 }).addTo(routeLayer);
+  const base = from ? from.i : 0, all = route.coords.map((c) => [c[1], c[0]]);
+  const latlngs = from ? [[from.lat, from.lon], ...all.slice(base + 1)] : all;
+  const surface = route.surface.slice(base), access = route.access.slice(base), wide = nav ? 2 : 1;
+  L.polyline(latlngs, { color: '#111', weight: 8 * wide, opacity: 0.55 }).addTo(routeLayer);
   let start = 0;
-  for (let i = 1; i <= route.surface.length; i++) {
-    if (i === route.surface.length || route.surface[i] !== route.surface[start]) {
-      L.polyline(latlngs.slice(start, i + 1), { color: COLORS[route.surface[start]], weight: 5 }).addTo(routeLayer);
+  for (let i = 1; i <= surface.length; i++) {
+    if (i === surface.length || surface[i] !== surface[start]) {
+      L.polyline(latlngs.slice(start, i + 1), { color: COLORS[surface[start]], weight: 5 * wide }).addTo(routeLayer);
       start = i;
     }
   }
   if (bike.type !== 'emoto') return;
   start = -1;
-  for (let i = 0; i <= route.access.length; i++) {
-    const closed = route.access[i] === 'restricted' || route.access[i] === 'unmarked';
+  for (let i = 0; i <= access.length; i++) {
+    const closed = access[i] === 'restricted' || access[i] === 'unmarked';
     if (closed && start < 0) start = i;
     if (!closed && start >= 0) {
-      L.polyline(latlngs.slice(start, i + 1), { color: '#fff', weight: 2, dashArray: '6 7' }).addTo(routeLayer);
+      L.polyline(latlngs.slice(start, i + 1), { color: '#fff', weight: 2 * wide, dashArray: '6 7' }).addTo(routeLayer);
       start = -1;
     }
   }
@@ -318,6 +322,7 @@ function restoreTrip() {
     $('direct').checked = saved.direct === true;
     $('risk').checked = saved.risk === true;
     renderAccessCard(); renderPins(); drawRoute(); renderStats(); renderGaps();
+    if (!route.hints) update(); // saved before turn instructions existed: fetch them
   } catch { /* start empty */ }
 }
 
@@ -350,49 +355,89 @@ function locate(lat, lon) {
   return nearestOnRoute(lat, lon, 0, last);
 }
 
-function ascentFrom(index) {
-  let up = 0, ref = route.coords[index][2] ?? 0;
-  for (let i = index + 1; i < route.coords.length; i++) {
-    const e = route.coords[i][2] ?? ref;
-    if (e - ref >= 3) { up += e - ref; ref = e; } else if (ref - e >= 3) ref = e;
-  }
-  return up;
-}
-
 function energyFrom(index) {
   const start = route.cum[index];
   if (route.distance - start < 1 || index >= route.surface.length) return 0;
   return simulate({ coords: route.coords.slice(index), cum: route.cum.slice(index).map((c) => c - start), surface: route.surface.slice(index), distance: route.distance - start }, bike).wh;
 }
 
+const NAV_TILT = 40, NAV_ANCHOR = 0.68, VOICE = 'motomaps.voice';
+function say(text) {
+  if (!nav?.sound || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'de-DE';
+  speechSynthesis.speak(u);
+}
+
+// Lays the oversized map square so that the rider sits at the anchor point, turned and tilted.
+function layoutNavMap() {
+  const main = mapEl.parentElement, w = main.clientWidth, h = main.clientHeight;
+  const size = Math.round(Math.max(1600, Math.min(2400, 2.4 * Math.max(w, h))));
+  Object.assign(mapEl.style, { width: `${size}px`, height: `${size}px`, left: `${w / 2 - size / 2}px`, top: `${h * NAV_ANCHOR - size / 2}px` });
+  map.invalidateSize({ animate: false });
+}
+function turnNavMap() { mapEl.style.transform = `perspective(1600px) rotateX(${NAV_TILT}deg) rotateZ(${-nav.rot}deg)`; }
+
+function showHint(near, speed) {
+  const found = nextHint(route.hints ?? [], route.cum, near.along), left = Math.max(0, route.distance - near.along);
+  const d = found && describeHint(found.hint);
+  $('nav-icon').innerHTML = arrowSvg(d);
+  $('nav-dist').textContent = shownDistance(found ? found.distance : left);
+  $('nav-text').textContent = left < 25 ? 'Ziel erreicht' : d ? d.text : 'Der Route bis zum Ziel folgen';
+  if (left < 25) { if (!nav.said.has('end')) { nav.said.add('end'); say('Du hast dein Ziel erreicht.'); } return; }
+  if (!d) return;
+  const at = announceAt(speed), key = found.hint.index, lower = d.text[0].toLowerCase() + d.text.slice(1);
+  if (found.distance <= at.now) {
+    if (!nav.said.has(`${key}:now`)) { nav.said.add(`${key}:now`).add(`${key}:early`); say(`Jetzt ${lower}.`); }
+  } else if (found.distance <= at.early && !nav.said.has(`${key}:early`)) {
+    nav.said.add(`${key}:early`);
+    say(`In ${spokenDistance(found.distance)} ${lower}.`);
+  }
+}
+
 function onFix(pos) {
   if (!nav) return;
-  const { latitude: lat, longitude: lon, accuracy, speed } = pos.coords;
+  const { latitude: lat, longitude: lon, accuracy, speed, heading } = pos.coords;
+  const v = Number.isFinite(speed) && speed >= 0 ? speed : 0;
   const near = locate(lat, lon);
   nav.index = near.i;
-  nav.me.setLatLng([lat, lon]).addTo(map);
-  if (nav.follow) map.setView([lat, lon], Math.max(map.getZoom(), 16), { animate: true });
+  if (nav.last) { const step = map.distance(nav.last, [lat, lon]); if (step > 3 && step < 500) { nav.ridden += step; nav.last = [lat, lon]; } } else nav.last = [lat, lon];
+
+  const limit = Math.max(35, accuracy + 15);
+  nav.offCount = near.d > limit ? nav.offCount + 1 : 0;
+  const off = nav.offCount >= 2;
+  if (off && !nav.wasOff) { navigator.vibrate?.([250, 120, 250]); say('Du bist abseits der Route.'); }
+  nav.wasOff = off;
+
+  // Direction of travel: along the route while on it, otherwise what the GPS reports.
+  const seg = Math.min(near.i, route.coords.length - 2);
+  const target = !off ? bearing(route.coords[seg], route.coords[seg + 1]) : Number.isFinite(heading) && v > 1.5 ? heading : nav.rot;
+  nav.rot += ((target - nav.rot + 540) % 360) - 180;
+  turnNavMap();
+  const zoom = zoomForSpeed(v);
+  if (Math.abs(zoom - nav.zoom) >= 0.25 || !nav.placed) nav.zoom = zoom;
+  map.setView([lat, lon], nav.zoom, { animate: nav.placed, duration: 0.9, easeLinearity: 1 });
+  nav.placed = true;
+
+  // The ridden part of the line disappears.
+  if (!off) drawRoute(near);
 
   const left = Math.max(0, route.distance - near.along);
   $('nav-left').textContent = left >= 1000 ? `${fmt(left / 1000, 1)} km` : `${fmt(left)} m`;
   $('nav-speed').textContent = Number.isFinite(speed) && speed >= 0 ? `${fmt(speed * 3.6)} km/h` : '–';
   if (nav.statsAlong === null || Math.abs(near.along - nav.statsAlong) >= 100 || left < 25) {
     nav.statsAlong = near.along;
-    $('nav-up').textContent = `${fmt(ascentFrom(near.i))} m`;
     $('nav-wh').textContent = `${fmt(energyFrom(near.i))} Wh`;
   }
+  showHint(near, v);
 
-  const limit = Math.max(35, accuracy + 15);
-  nav.offCount = near.d > limit ? nav.offCount + 1 : 0;
-  const off = nav.offCount >= 2;
-  if (off && !nav.wasOff) navigator.vibrate?.([250, 120, 250]);
-  nav.wasOff = off;
   $('nav-warn').hidden = !off;
   if (off) {
     $('nav-warn').textContent = `Abseits der Route: ${fmt(near.d)} m`;
     nav.line.setLatLngs([[lat, lon], [near.lat, near.lon]]).addTo(map);
   } else map.removeLayer(nav.line);
-  $('nav-msg').textContent = left < 25 ? 'Ziel erreicht.' : `GPS-Genauigkeit ca. ${fmt(accuracy)} m`;
+  $('nav-msg').textContent = `GPS-Genauigkeit ca. ${fmt(accuracy)} m · © OpenStreetMap`;
 }
 
 function onGpsError(err) {
@@ -406,46 +451,72 @@ async function keepScreenOn() {
   try { if (nav && !nav.lock) { nav.lock = await navigator.wakeLock?.request('screen'); nav.lock?.addEventListener('release', () => { if (nav) nav.lock = null; }); } } catch { /* unsupported or denied */ }
 }
 
+const NAV_HANDLERS = ['dragging', 'touchZoom', 'doubleClickZoom', 'scrollWheelZoom', 'boxZoom', 'keyboard'];
+function renderSound() {
+  $('nav-sound').textContent = `Ansagen: ${nav.sound ? 'an' : 'aus'}`;
+  $('nav-sound').setAttribute('aria-pressed', nav.sound);
+}
+
 function startNav() {
   if (!route) return;
   if (!navigator.geolocation) return status('Dieses Gerät bietet kein GPS im Browser.', true);
+  let sound = true;
+  try { sound = localStorage.getItem(VOICE) !== 'off'; } catch { /* default on */ }
   nav = {
-    index: null, follow: true, offCount: 0, wasOff: false, statsAlong: null, lock: null,
-    me: L.marker([0, 0], { interactive: false, zIndexOffset: 2000, icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }) }),
-    line: L.polyline([], { color: '#ff5a4d', weight: 3, dashArray: '4 6' }),
+    index: null, offCount: 0, wasOff: false, statsAlong: null, lock: null, sound, said: new Set(),
+    rot: bearing(route.coords[0], route.coords[1]), zoom: 17, placed: false, startedAt: Date.now(), ridden: 0, last: null,
+    line: L.polyline([], { color: '#ff5a4d', weight: 6, dashArray: '4 8' }),
   };
+  // Spoken inside the tap, which is what phones require before a page may talk.
+  say('Navigation gestartet.');
   document.body.classList.add('navigating');
   map.removeLayer(pinLayer); map.removeLayer(cursor);
+  for (const h of NAV_HANDLERS) map[h].disable();
+  map.options.zoomSnap = 0;
   $('nav').hidden = false; $('nav-warn').hidden = true; $('nav-msg').textContent = 'Suche GPS …';
-  for (const id of ['nav-left', 'nav-up', 'nav-speed', 'nav-wh']) $(id).textContent = '–';
-  map.invalidateSize();
-  nav.watch = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  $('nav-text').textContent = 'Suche GPS …'; $('nav-dist').textContent = '–'; $('nav-icon').innerHTML = arrowSvg(null);
+  for (const id of ['nav-left', 'nav-speed', 'nav-wh']) $(id).textContent = '–';
+  $('nav-clock').textContent = clock(0);
+  renderSound();
+  layoutNavMap(); turnNavMap();
+  map.setView([route.coords[0][1], route.coords[0][0]], nav.zoom, { animate: false });
+  drawRoute();
+  nav.timer = setInterval(() => { if (nav) $('nav-clock').textContent = clock((Date.now() - nav.startedAt) / 1000); }, 1000);
+  nav.watch = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
   keepScreenOn();
 }
 
 function stopNav() {
   if (!nav) return;
   navigator.geolocation.clearWatch(nav.watch);
+  clearInterval(nav.timer);
   nav.lock?.release().catch(() => {});
-  map.removeLayer(nav.me); map.removeLayer(nav.line);
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  map.removeLayer(nav.line);
+  const seconds = (Date.now() - nav.startedAt) / 1000, ridden = nav.ridden;
   nav = null;
   document.body.classList.remove('navigating');
+  for (const k of ['width', 'height', 'left', 'top', 'transform']) mapEl.style[k] = '';
+  for (const h of NAV_HANDLERS) map[h].enable();
+  map.options.zoomSnap = 1;
   $('nav').hidden = true;
   pinLayer.addTo(map);
-  map.invalidateSize();
-  renderStats();
-  map.fitBounds(route.coords.map((c) => [c[1], c[0]]), { padding: [30, 30] });
+  map.invalidateSize({ animate: false });
+  drawRoute(); renderStats();
+  map.fitBounds(route.coords.map((c) => [c[1], c[0]]), { padding: [30, 30], animate: false });
+  status(`Fahrt beendet: ${fmt(ridden / 1000, 1)} km in ${clock(seconds)}`);
 }
 
 $('nav-start').addEventListener('click', startNav);
 $('nav-stop').addEventListener('click', stopNav);
-$('nav-center').addEventListener('click', () => {
+$('nav-sound').addEventListener('click', () => {
   if (!nav) return;
-  nav.follow = true;
-  const g = nav.me.getLatLng();
-  if (map.hasLayer(nav.me)) map.setView(g, Math.max(map.getZoom(), 16));
+  nav.sound = !nav.sound;
+  try { localStorage.setItem(VOICE, nav.sound ? 'on' : 'off'); } catch { /* optional */ }
+  renderSound();
+  if (nav.sound) say('Ansagen sind an.'); else speechSynthesis?.cancel();
 });
-map.on('dragstart', () => { if (nav) nav.follow = false; });
+addEventListener('resize', () => { if (nav) layoutNavMap(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepScreenOn(); });
 
 $('preset').append(new Option('Eigene Werte', ''), ...Object.entries(PRESETS).map(([k, p]) => new Option(p.name, k)));
@@ -597,14 +668,14 @@ addEventListener('hashchange', showScreen);
 showScreen();
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '05.12.2026 13:08';
+const BUILD = '05.12.2026 14:14';
 $('version').textContent = BUILD.startsWith('BUILD') ? 'Lokale Entwicklungsversion' : `Version vom ${BUILD}`;
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {
   $('refresh-app').disabled = true;
   $('refresh-app').textContent = 'Wird aktualisiert …';
   try {
-    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'places.js', 'energy.js', 'routing.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
+    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'places.js', 'nav.js', 'energy.js', 'routing.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
     await Promise.all(files.map((f) => fetch(f, { cache: 'reload' })));
     for (const reg of await navigator.serviceWorker?.getRegistrations() ?? []) await reg.unregister();
     for (const key of await caches.keys()) await caches.delete(key);
