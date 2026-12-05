@@ -68,6 +68,9 @@ button.primary { margin-bottom: 8px; background: var(--accent); border-color: va
 .nav-turn strong { font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .nav-turn span { font-size: 17px; font-weight: 600; }
 .nav-me { position: absolute; left: 50%; top: 68%; width: 0; height: 0; margin: -22px 0 0 -15px; border-left: 15px solid transparent; border-right: 15px solid transparent; border-bottom: 34px solid #2f8cff; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 2px 3px #000a); pointer-events: none; }
+.nav-zoom { position: absolute; right: 10px; top: 38%; display: grid; gap: 8px; justify-items: end; }
+.nav-zoom button { width: 52px; height: 52px; padding: 0; border-radius: 50%; background: var(--panel); font-size: 28px; font-weight: 700; line-height: 1; box-shadow: 0 1px 5px #0008; }
+.nav-zoom #nav-zauto { width: auto; height: auto; padding: 8px 12px; border-radius: 999px; font-size: 14px; background: var(--accent); border-color: var(--accent); color: #15181a; }
 .nav-bottom { padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 #nav-warn { margin: 0 0 8px; padding: 10px 12px; border-radius: 6px; background: var(--no); color: #fff; font-weight: 700; }
 .nav-card { padding: 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }

@@ -88,6 +88,7 @@ const EN = {
   'Tippe auf die Karte, wo dein Spot liegen soll.': 'Tap the map where your spot should be.',
   'Spot „{name}“ ({type}) zu deiner Karte hinzufügen?': 'Add spot "{name}" ({type}) to your map?',
   // guidance
+  'Näher heran': 'Zoom in', 'Weiter weg': 'Zoom out', 'Auto': 'Auto',
   'Suche GPS …': 'Searching for GPS …',
   'Noch': 'Left', 'Tempo': 'Speed', 'Akku nötig': 'Battery needed', 'Beenden': 'End',
   'Ansagen: an': 'Voice: on', 'Ansagen: aus': 'Voice: off', 'Ansagen sind an.': 'Voice guidance is on.',
