@@ -1,5 +1,5 @@
 import { buildProfile } from './profile.js';
-import { joinParts, normalizeRoute, splitGroups } from './route.js';
+import { joinParts, normalizeRoute, shapePart, splitGroups } from './route.js';
 
 const BROUTER = 'https://brouter.de/brouter';
 const profileIds = new Map();
@@ -37,8 +37,14 @@ async function routeGroup(group, options, vehicle, signal, refresh = false) {
 // Pins joined by a straight leg are connected here in the app; only the stretches in between go to the routing service.
 export async function requestRoute({ points, direct, vehicle, allowRestricted, signal }) {
   const options = { direct, motorLegal: vehicle === 'emoto' && !allowRestricted, openTrails: vehicle === 'emoto' && allowRestricted };
-  const parts = await Promise.all(splitGroups(points).map((group) => (group.length > 1
+  const groups = splitGroups(points);
+  const routedParts = await Promise.all(groups.map((group) => (group.length > 1
     ? routeGroup(group, options, vehicle, signal)
     : { coords: [[group[0][0], group[0][1], null]], surface: [], access: [] })));
+  // A group's last pin may carry a traced line that leads to the next pin.
+  const parts = routedParts.flatMap((part, i) => {
+    const shape = groups[i].at(-1)[2];
+    return Array.isArray(shape) && shape.length && i < groups.length - 1 ? [part, shapePart(shape)] : [part];
+  });
   return parts.length === 1 ? parts[0] : joinParts(parts);
 }

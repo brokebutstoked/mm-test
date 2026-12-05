@@ -166,3 +166,26 @@ export function joinParts(parts) {
   fillElevation(coords, cum);
   return { coords, cum, surface, access, totals, distance: cum.at(-1) };
 }
+
+// Thins out a traced line (Douglas-Peucker). pts are [x, y] in any flat unit, tol in the same unit.
+export function simplify(pts, tol) {
+  if (pts.length < 3) return pts.slice();
+  const keep = new Uint8Array(pts.length), stack = [[0, pts.length - 1]];
+  keep[0] = keep[pts.length - 1] = 1;
+  while (stack.length) {
+    const [a, b] = stack.pop(), [ax, ay] = pts[a], dx = pts[b][0] - ax, dy = pts[b][1] - ay, len = dx * dx + dy * dy;
+    let worst = 0, at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const t = len ? Math.max(0, Math.min(1, ((pts[i][0] - ax) * dx + (pts[i][1] - ay) * dy) / len)) : 0;
+      const d = Math.hypot(pts[i][0] - ax - t * dx, pts[i][1] - ay - t * dy);
+      if (d > worst) { worst = d; at = i; }
+    }
+    if (worst > tol) { keep[at] = 1; stack.push([a, at], [at, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+
+// A traced line between two pins, as a route part without surface or height data.
+export function shapePart(shape) {
+  return { coords: shape.map(([lon, lat]) => [lon, lat, null]), surface: Array(shape.length - 1).fill('unknown'), access: Array(shape.length - 1).fill('check') };
+}

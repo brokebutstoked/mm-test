@@ -1,6 +1,6 @@
 import { PRESETS, simulate } from './energy.js';
 import { requestRoute } from './routing.js';
-import { findDetours, findFarPins } from './route.js';
+import { findDetours, findFarPins, simplify } from './route.js';
 import { showCheck, renderRuns } from './check-ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -72,7 +72,7 @@ function renderPins() {
   points.forEach((p, i) => {
     const icon = L.divIcon({ className: '', html: `<div class="pin">${i + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
     const m = L.marker([p[1], p[0]], { icon, draggable: true, title: 'Ziehen zum Verschieben, Rechtsklick zum Löschen' }).addTo(pinLayer);
-    m.on('dragend', () => { const g = m.getLatLng(); points[i] = points[i][2] ? [g.lng, g.lat, true] : [g.lng, g.lat]; update(); });
+    m.on('dragend', () => { const g = m.getLatLng(); points[i] = points[i][2] ? [g.lng, g.lat, points[i][2]] : [g.lng, g.lat]; update(); });
     m.on('contextmenu', () => { points.splice(i, 1); update(); });
   });
 }
@@ -132,7 +132,7 @@ function renderGaps() {
     let end = i;
     while (end < points.length - 1 && points[end][2]) end++;
     const from = i, to = end;
-    card(`Punkt ${from + 1} ${to - from > 1 ? 'bis' : 'und'} ${to + 1} sind per Luftlinie verbunden. Ob dort wirklich ein Weg ist, weiß die Karte nicht.`,
+    card(`Punkt ${from + 1} ${to - from > 1 ? 'bis' : 'und'} ${to + 1} sind von Hand verbunden (Luftlinie oder gezeichnet). Ob dort wirklich ein Weg ist, weiß die Karte nicht.`,
       'Wieder dem Wegenetz folgen', () => { for (let k = from; k < to; k++) points[k].length = 2; update(); });
     i = end;
   }
@@ -447,9 +447,68 @@ $('vehicle').addEventListener('change', (e) => {
   if (setVehicle(e.target.value)) { $('preset').value = ''; saveBike(); update(); }
 });
 $('risk').addEventListener('change', () => { renderAccessCard(); update(); });
+// Freehand drawing: hold a finger on the map, then drag to trace a way. A short tap still sets a single pin.
+const HOLD_MS = 400, MAX_PINS = 150;
+let stroke = null, strokeEndedAt = 0;
+const mapEl = $('map');
+function strokePoint(ev) {
+  const r = mapEl.getBoundingClientRect();
+  return [ev.clientX - r.left, ev.clientY - r.top];
+}
+function endStroke(commit) {
+  if (!stroke) return;
+  clearTimeout(stroke.timer);
+  const s = stroke;
+  stroke = null;
+  if (!s.line) return;
+  map.removeLayer(s.line);
+  mapEl.classList.remove('drawing');
+  map.dragging.enable();
+  strokeEndedAt = Date.now();
+  const px = simplify(s.px, 3).slice(0, 400);
+  if (!commit || px.length < 2 || Math.hypot(px.at(-1)[0] - px[0][0], px.at(-1)[1] - px[0][1]) + px.length < 12) return;
+  if (points.length >= MAX_PINS) return status(`Maximal ${MAX_PINS} Punkte.`, true);
+  const traced = px.map((p) => { const g = map.containerPointToLatLng(p); return [g.lng, g.lat]; });
+  // The line leads from the last pin through the traced points to a new pin at its end.
+  if (!points.length) points.push(traced.shift());
+  const end = traced.pop();
+  points.at(-1)[2] = traced.length ? traced : true;
+  points.push(end);
+  update();
+}
+mapEl.addEventListener('pointerdown', (ev) => {
+  if (stroke) return endStroke(false); // a second finger: this is a pinch, not a drawing
+  if (nav || !$('freehand').checked || !ev.isPrimary || ev.button !== 0 || ev.target.closest('.leaflet-control, .leaflet-marker-icon, .back')) return;
+  const start = strokePoint(ev);
+  stroke = { id: ev.pointerId, px: [start], line: null, timer: setTimeout(() => {
+    if (!stroke) return;
+    map.dragging.disable();
+    mapEl.classList.add('drawing');
+    stroke.line = L.polyline([map.containerPointToLatLng(start)], { color: '#a58bd1', weight: 5, interactive: false }).addTo(map);
+    navigator.vibrate?.(30);
+  }, HOLD_MS) };
+});
+addEventListener('pointermove', (ev) => {
+  if (!stroke || ev.pointerId !== stroke.id) return;
+  const p = strokePoint(ev);
+  if (!stroke.line) {
+    // Moving before the hold time is up means panning the map.
+    if (Math.hypot(p[0] - stroke.px[0][0], p[1] - stroke.px[0][1]) > 8) endStroke(false);
+    return;
+  }
+  ev.preventDefault();
+  stroke.px.push(p);
+  stroke.line.addLatLng(map.containerPointToLatLng(p));
+}, { passive: false });
+addEventListener('pointerup', (ev) => { if (stroke && ev.pointerId === stroke.id) endStroke(true); });
+addEventListener('pointercancel', (ev) => { if (stroke && ev.pointerId === stroke.id) endStroke(false); });
+// While a line is being drawn the page must not scroll or select text.
+mapEl.addEventListener('touchmove', (ev) => { if (stroke?.line) ev.preventDefault(); }, { passive: false });
+mapEl.addEventListener('contextmenu', (ev) => { if ($('freehand').checked) ev.preventDefault(); });
+
 map.on('click', (e) => {
-  if (nav) return;
-  if (points.length >= 150) return status('Maximal 150 Punkte.', true);
+  if (nav || Date.now() - strokeEndedAt < 500) return;
+  if (points.length >= MAX_PINS) return status(`Maximal ${MAX_PINS} Punkte.`, true);
   if ($('freehand').checked && points.length) points.at(-1)[2] = true;
   points.push([e.latlng.lng, e.latlng.lat]); update();
 });
