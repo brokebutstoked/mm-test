@@ -38,11 +38,13 @@ function chunks(route) {
   return out;
 }
 
-export function simulate(route, bike) {
+// socPct: how full the battery is at the start. The lowest 10 % stay untouched as a reserve.
+export function simulate(route, bike, socPct = 100) {
   const mass = bike.bikeKg + bike.riderKg;
   const peakW = Math.min(bike.motorW, bike.voltage * bike.controllerA);
   const batteryWh = bike.voltage * bike.ah;
-  const usableWh = batteryWh * 0.9;
+  const startWh = batteryWh * Math.max(0, Math.min(100, socPct)) / 100;
+  const usableWh = Math.max(0, startWh - batteryWh * 0.1);
   const eta = 0.8;
   let wh = 0, seconds = 0, maxGrade = 0, tooSteepM = 0, firstTooSteep = null;
 
@@ -80,7 +82,7 @@ export function simulate(route, bike) {
   return {
     wh, pessimisticWh, batteryWh, usableWh, peakW, verdict, seconds, maxGrade, tooSteepM, firstTooSteep,
     whPerKm: km ? wh / km : 0,
-    remainingPct: Math.max(0, (usableWh - wh) / usableWh * 100),
+    remainingPct: Math.max(0, (startWh - wh) / batteryWh * 100),
     rangeKm: wh > 0 ? usableWh / (wh / km) : Infinity,
   };
 }

@@ -10,6 +10,7 @@ const LABELS = { paved: 'Asphalt/befestigt', gravel: 'Feld-/Schotterweg', trail:
 const FIELDS = [['voltage', 'Spannung (V)'], ['ah', 'Akku (Ah)'], ['motorW', 'Motor Spitze (W)'], ['controllerA', 'Controller (A)'], ['bikeKg', 'Bike (kg)'], ['riderKg', 'Fahrer + Gepäck (kg)'], ['speedKmh', 'Reisetempo (km/h)'], ['riderW', 'Eigenes Treten (W)']];
 const STORE = 'motomaps.bike';
 const TRIP = 'motomaps.trip';
+const SOC = 'motomaps.soc';
 
 const map = L.map('map', { zoomControl: false }).setView([51.1, 10.4], 6);
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
@@ -34,6 +35,17 @@ const routeLayer = L.layerGroup().addTo(map);
 const pinLayer = L.layerGroup().addTo(map);
 const cursor = L.circleMarker([0, 0], { radius: 6, color: '#fff', fillColor: '#111', fillOpacity: 1 });
 let points = [], route = null, requestId = 0, controller = null, bike = loadBike();
+
+// How full the battery is right now. Kept between visits, because it rarely is exactly 100 %.
+let soc = 100;
+try { const saved = Number(localStorage.getItem(SOC)); if (saved >= 5 && saved <= 100) soc = saved; } catch { /* default */ }
+function renderSoc() { $('soc').value = soc; $('soc-out').textContent = `${soc} %`; }
+$('soc').addEventListener('input', () => {
+  soc = Number($('soc').value);
+  renderSoc(); renderStats();
+  try { localStorage.setItem(SOC, soc); } catch { /* optional */ }
+});
+renderSoc();
 
 function loadBike() {
   try {
@@ -175,13 +187,13 @@ function fmtTime(s) { const m = Math.round(s / 60); return m < 60 ? `${m} min` :
 
 function renderStats() {
   if (!route) return;
-  const r = simulate(route, bike), e = elevationGain();
+  const r = simulate(route, bike, soc), e = elevationGain();
   $('result').hidden = false; $('chart-wrap').hidden = false; map.invalidateSize();
   const v = $('verdict');
   v.className = `verdict ${r.verdict}`;
   v.textContent = r.tooSteepM > 0
     ? `Nicht machbar: ${fmt(r.tooSteepM)} m zu steil für diesen Motor (ab km ${fmt(r.firstTooSteep / 1000, 1)})`
-    : r.verdict === 'no' ? `Akku reicht nicht: ca. ${fmt(r.rangeKm)} km Reichweite`
+    : r.verdict === 'no' ? `Akku reicht nicht: ca. ${fmt(r.rangeKm)} km Reichweite bei ${soc} % Akku`
     : r.verdict === 'tight' ? 'Knapp: Bei Kälte oder Matsch reicht der Akku evtl. nicht'
     : 'Machbar, auch mit 25 % Mehrverbrauch';
   $('s-dist').textContent = `${fmt(route.distance / 1000, 1)} km`;
@@ -585,7 +597,7 @@ addEventListener('hashchange', showScreen);
 showScreen();
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '05.12.2026 09:55';
+const BUILD = '05.12.2026 13:08';
 $('version').textContent = BUILD.startsWith('BUILD') ? 'Lokale Entwicklungsversion' : `Version vom ${BUILD}`;
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {

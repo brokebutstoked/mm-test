@@ -35,7 +35,9 @@
     <header><h1>MotoMaps</h1><p>Tippe auf die Karte, um Punkte zu setzen. Die Werkzeuge liegen unten auf der Karte.</p></header>
 
     <section>
-      <div class="row" style="margin-top:0">
+      <label class="soc" for="soc"><span>Akku jetzt</span><output id="soc-out" for="soc">100 %</output></label>
+      <input id="soc" type="range" min="5" max="100" step="5" value="100" autocomplete="off">
+      <div class="row">
         <button id="undo-menu" type="button">Letzten Punkt löschen</button>
         <button id="clear" type="button">Alle Punkte löschen</button>
       </div>
