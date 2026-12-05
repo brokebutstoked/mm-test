@@ -1,3 +1,4 @@
+import { dec, locale, t } from './i18n.js';
 import { METRICS, STILL, analyze } from './motocheck.js';
 
 const $ = (id) => document.getElementById(id);
@@ -16,11 +17,11 @@ let visible = false, watch = null, lock = null;
 let state = 'idle'; // idle | armed | running | done
 let samples = [], result = null, lastFix = null, lastSampleAt = 0, speed = null;
 
-const fmtT = (s) => (Number.isFinite(s) ? `${s.toFixed(1).replace('.', ',')} s` : '–');
+const fmtT = (s) => (Number.isFinite(s) ? `${dec(s)} s` : '–');
 const fmtV = (v) => `${Math.round(v * METRICS[prefs.unit].perMs)} ${METRICS[prefs.unit].unit}`;
 function fmtD(m) {
-  if (prefs.unit === 'mph') return `${(m / 1609.344).toFixed(2).replace('.', ',')} mi`;
-  return m >= 1000 ? `${(m / 1000).toFixed(2).replace('.', ',')} km` : `${Math.round(m)} m`;
+  if (prefs.unit === 'mph') return `${dec(m / 1609.344, 2)} mi`;
+  return m >= 1000 ? `${dec(m / 1000, 2)} km` : `${Math.round(m)} m`;
 }
 const measuring = () => state === 'armed' || state === 'running';
 
@@ -40,7 +41,7 @@ function onFix(pos) {
   lastFix = { t, lat, lon };
   lastSampleAt = performance.now();
 
-  $('c-gps').textContent = `GPS ±${Math.round(accuracy)} m${accuracy > 20 ? ' · ungenau, Messung unzuverlässig' : ''}${derived ? ' · Tempo aus Position geschätzt' : ''}`;
+  $('c-gps').textContent = `GPS ±${Math.round(accuracy)} m${accuracy > 20 ? t(' · ungenau, Messung unzuverlässig') : ''}${derived ? t(' · Tempo aus Position geschätzt') : ''}`;
   $('c-gps').classList.toggle('error', accuracy > 20);
 
   if (measuring()) {
@@ -54,8 +55,8 @@ function onFix(pos) {
 
 function onGpsError(err) {
   $('c-gps').textContent = err.code === 1
-    ? 'GPS ist blockiert. Erlaube den Standort für diese Seite in den Einstellungen.'
-    : 'Kein GPS-Signal. Geh ins Freie und warte kurz.';
+    ? t('GPS ist blockiert. Erlaube den Standort für diese Seite in den Einstellungen.')
+    : t('Kein GPS-Signal. Geh ins Freie und warte kurz.');
   $('c-gps').classList.add('error');
 }
 
@@ -71,7 +72,7 @@ async function keepScreenOn() {
 function syncGps() {
   const want = visible || measuring();
   if (want && watch === null) {
-    if (!navigator.geolocation) { $('c-gps').textContent = 'Dieses Gerät bietet kein GPS im Browser.'; return; }
+    if (!navigator.geolocation) { $('c-gps').textContent = t('Dieses Gerät bietet kein GPS im Browser.'); return; }
     watch = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
     keepScreenOn();
   } else if (!want && watch !== null) {
@@ -111,13 +112,13 @@ function columns(times) {
     card.append(h, dl);
     return card;
   };
-  wrap.append(column('Geschwindigkeit', m.speeds), column('Distanz', m.dists));
+  wrap.append(column(t('Geschwindigkeit'), m.speeds), column(t('Distanz'), m.dists));
   return wrap;
 }
 const summary = (vmax, dist, elapsed) => [
-  row('Höchsttempo', Number.isFinite(vmax) ? fmtV(vmax) : '–'),
-  row('Strecke', Number.isFinite(dist) ? fmtD(dist) : '–'),
-  ...(elapsed === undefined ? [] : [row('Dauer', fmtT(elapsed))]),
+  row(t('Höchsttempo'), Number.isFinite(vmax) ? fmtV(vmax) : '–'),
+  row(t('Strecke'), Number.isFinite(dist) ? fmtD(dist) : '–'),
+  ...(elapsed === undefined ? [] : [row(t('Dauer'), fmtT(elapsed))]),
 ];
 
 function render() {
@@ -125,14 +126,14 @@ function render() {
   $('c-speed').textContent = speed === null ? '–' : Math.round(speed * m.perMs);
   $('c-unit').textContent = m.unit;
   for (const b of document.querySelectorAll('.unit-seg button')) b.setAttribute('aria-pressed', b.dataset.unit === prefs.unit);
-  $('c-action').textContent = measuring() ? 'Stopp' : state === 'done' ? 'Neue Messung' : 'Messung starten';
+  $('c-action').textContent = measuring() ? t('Stopp') : state === 'done' ? t('Neue Messung') : t('Messung starten');
   $('c-action').classList.toggle('stop', measuring());
   const hasTime = Object.keys(times).length > 0;
   $('c-state').textContent = state === 'armed'
-    ? (speed === null ? 'Warte auf GPS …' : speed < STILL ? 'Bereit. Die Zeit startet, sobald du losfährst.' : 'Bitte anhalten. Die Messung startet aus dem Stand.')
-    : state === 'running' ? 'Messung läuft. Endet automatisch, wenn du wieder stehst.'
-    : state === 'done' ? (hasTime ? 'Messung beendet.' : 'Messung beendet, aber kein Messwert erreicht.')
-    : 'Anhalten, „Messung starten“ tippen, dann losfahren.';
+    ? (speed === null ? t('Warte auf GPS …') : speed < STILL ? t('Bereit. Die Zeit startet, sobald du losfährst.') : t('Bitte anhalten. Die Messung startet aus dem Stand.'))
+    : state === 'running' ? t('Messung läuft. Endet automatisch, wenn du wieder stehst.')
+    : state === 'done' ? (hasTime ? t('Messung beendet.') : t('Messung beendet, aber kein Messwert erreicht.'))
+    : t('Anhalten, „Messung starten“ tippen, dann losfahren.');
 
   // Results only appear once there is a run to show.
   $('c-result').hidden = !result;
@@ -144,7 +145,7 @@ function render() {
   const full = runs.length >= MAX_RUNS;
   $('c-save').hidden = !(state === 'done' && hasTime);
   $('c-save-btn').disabled = full;
-  $('c-save-msg').textContent = full && !$('c-save').hidden ? `${MAX_RUNS} von ${MAX_RUNS} Plätzen belegt. Lösche zuerst einen Lauf.` : '';
+  $('c-save-msg').textContent = full && !$('c-save').hidden ? t('{n} von {n} Plätzen belegt. Lösche zuerst einen Lauf.', { n: MAX_RUNS }) : '';
   $('c-count').textContent = `${runs.length}/${MAX_RUNS}`;
 }
 
@@ -159,9 +160,9 @@ export function renderRuns() {
   const cols = runsMode === 'speeds'
     ? m.speeds.map((s) => ({ label: s.label, get: (r) => r.times[s.key], fmt: fmtT, low: true }))
     : [...m.dists.map((d) => ({ label: d.label, get: (r) => r.times[d.key], fmt: fmtT, low: true })),
-      { label: `Max. ${m.unit}`, get: (r) => r.vmax, fmt: (v) => String(Math.round(v * m.perMs)), low: false }];
+      { label: t('Max. {unit}', { unit: m.unit }), get: (r) => r.vmax, fmt: (v) => String(Math.round(v * m.perMs)), low: false }];
   const head = document.createElement('tr');
-  for (const text of [runsMode === 'speeds' ? m.unit : 'Zeit bis', ...cols.map((c) => c.label)]) {
+  for (const text of [runsMode === 'speeds' ? m.unit : t('Zeit bis'), ...cols.map((c) => c.label)]) {
     const th = document.createElement('th'); th.textContent = text; head.append(th);
   }
   // Mark the best value of each column once there is something to compare.
@@ -172,7 +173,7 @@ export function renderRuns() {
   const rows = runs.flatMap((r) => {
     const tr = document.createElement('tr'), th = document.createElement('th'), date = document.createElement('small');
     tr.className = 'run'; tr.tabIndex = 0; tr.setAttribute('aria-expanded', openRun === r.id);
-    date.textContent = new Date(r.date).toLocaleDateString('de-DE');
+    date.textContent = new Date(r.date).toLocaleDateString(locale());
     th.append(r.title, date);
     tr.append(th);
     cols.forEach((c, i) => {
@@ -189,9 +190,9 @@ export function renderRuns() {
     const detail = document.createElement('tr'), td = document.createElement('td'), dl = document.createElement('dl'), del = document.createElement('button');
     td.colSpan = cols.length + 1; td.className = 'detail'; dl.className = 'trio';
     dl.append(...summary(r.vmax, r.dist));
-    del.type = 'button'; del.className = 'del'; del.textContent = 'Diesen Lauf löschen';
+    del.type = 'button'; del.className = 'del'; del.textContent = t('Diesen Lauf löschen');
     del.addEventListener('click', () => {
-      if (!confirm(`Lauf „${r.title}“ löschen?`)) return;
+      if (!confirm(t('Lauf „{title}“ löschen?', { title: r.title }))) return;
       runs = runs.filter((x) => x.id !== r.id); store(RUNS, runs); openRun = null; renderRuns(); render();
     });
     td.append(columns(r.times), dl, del); detail.append(td);
@@ -213,7 +214,7 @@ for (const b of $('runs-mode').children) {
 $('c-save-form').addEventListener('submit', (e) => {
   e.preventDefault();
   if (state !== 'done' || !result || runs.length >= MAX_RUNS) return;
-  const title = $('c-title').value.trim() || `Lauf ${new Date().toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}`;
+  const title = $('c-title').value.trim() || t('Lauf {date}', { date: new Date().toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' }) });
   runs.unshift({ id: Date.now(), title, date: Date.now(), times: result.times, vmax: result.vmax, dist: result.dist });
   store(RUNS, runs);
   state = 'idle'; result = null;

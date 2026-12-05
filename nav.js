@@ -1,22 +1,24 @@
+import { dec, t } from './i18n.js';
+
 // Turn-by-turn guidance: pure helpers, no DOM. Hints are { index, cmd, exit, angle } on route points.
-const ORDINALS = ['erste', 'zweite', 'dritte', 'vierte', 'fünfte', 'sechste', 'siebte', 'achte'];
+const ORDINALS = [t('erste'), t('zweite'), t('dritte'), t('vierte'), t('fünfte'), t('sechste'), t('siebte'), t('achte')];
 // Command numbers as the routing service sends them: 2-4 left, 5-7 right, 8/9 keep, 13/14 roundabout.
 const TURNS = {
-  2: ['Links', -90], 3: ['Leicht links', -40], 4: ['Scharf links', -140],
-  5: ['Rechts', 90], 6: ['Leicht rechts', 40], 7: ['Scharf rechts', 140],
+  2: [t('Links'), -90], 3: [t('Leicht links'), -40], 4: [t('Scharf links'), -140],
+  5: [t('Rechts'), 90], 6: [t('Leicht rechts'), 40], 7: [t('Scharf rechts'), 140],
 };
-const KEEP = { 8: ['Links halten', -22], 9: ['Rechts halten', 22] };
+const KEEP = { 8: [t('Links halten'), -22], 9: [t('Rechts halten'), 22] };
 // What kind of way the turn leads onto. Street names are deliberately left out.
-const ONTO = { asphalt: 'die Asphaltstraße', dirt: 'die Schotterstraße', feldweg: 'den Feldweg', pfad: 'den Pfad' };
+const ONTO = { asphalt: t('die Asphaltstraße'), dirt: t('die Schotterpiste'), feldweg: t('den Feldweg'), pfad: t('den Pfad') };
 
 // What to show and say for a hint, or null when it needs no announcement (straight on).
 // kind: the way after the turn ('asphalt', 'dirt', 'feldweg', 'pfad'), if known.
 export function describeHint(h, kind) {
   if (h.cmd === 13 || h.cmd === 14) {
     const nth = ORDINALS[h.exit - 1];
-    return { kind: 'roundabout', exit: h.exit, text: nth ? `Im Kreisverkehr die ${nth} Ausfahrt nehmen` : 'Dem Kreisverkehr folgen' };
+    return { kind: 'roundabout', exit: h.exit, text: nth ? t('Im Kreisverkehr die {nth} Ausfahrt nehmen', { nth }) : t('Dem Kreisverkehr folgen') };
   }
-  if (h.cmd === 10 || h.cmd === 11 || h.cmd === 15) return { kind: 'uturn', text: 'Bitte wenden' };
+  if (h.cmd === 10 || h.cmd === 11 || h.cmd === 15) return { kind: 'uturn', text: t('Bitte wenden') };
   if (KEEP[h.cmd]) return { kind: 'turn', angle: KEEP[h.cmd][1], text: KEEP[h.cmd][0] };
   let turn = TURNS[h.cmd];
   if (!turn && ![1, 12, 16].includes(h.cmd) && Math.abs(h.angle) >= 30) {
@@ -25,7 +27,7 @@ export function describeHint(h, kind) {
     turn = TURNS[(a < 60 ? 3 : a < 125 ? 2 : 4) + side];
   }
   if (!turn) return null;
-  return { kind: 'turn', angle: turn[1], text: ONTO[kind] ? `${turn[0]} auf ${ONTO[kind]} abbiegen` : `${turn[0]} abbiegen` };
+  return { kind: 'turn', angle: turn[1], text: ONTO[kind] ? t('{dir} auf {onto} abbiegen', { dir: turn[0], onto: ONTO[kind] }) : t('{dir} abbiegen', { dir: turn[0] }) };
 }
 
 // The next announced hint ahead of the rider and the distance to it along the route.
@@ -49,12 +51,12 @@ export function announceAt(ms) {
 }
 
 export function shownDistance(m) {
-  if (m >= 1000) return `${(m / 1000).toFixed(1).replace('.', ',')} km`;
+  if (m >= 1000) return `${dec(m / 1000)} km`;
   return `${Math.max(10, Math.round(m / 10) * 10)} m`;
 }
 export function spokenDistance(m) {
-  if (m >= 1000) return `${(m / 1000).toFixed(1).replace('.', ' Komma ')} Kilometern`;
-  return `${m >= 100 ? Math.round(m / 50) * 50 : Math.max(10, Math.round(m / 10) * 10)} Metern`;
+  if (m >= 1000) { const [a, b] = (m / 1000).toFixed(1).split('.'); return t('{a} Komma {b} Kilometern', { a, b }); }
+  return t('{n} Metern', { n: m >= 100 ? Math.round(m / 50) * 50 : Math.max(10, Math.round(m / 10) * 10) });
 }
 export function clock(seconds) {
   const s = Math.max(0, Math.floor(seconds));

@@ -1,3 +1,4 @@
+import { lang, locale, setLang, t } from './i18n.js';
 import { PRESETS, simulate } from './energy.js';
 import { requestRoute } from './routing.js';
 import { bearing, findDetours, findFarPins, kindOfSurface, simplify } from './route.js';
@@ -7,8 +8,8 @@ import { initPlaces } from './places.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { paved: '#6f8fa8', gravel: '#f28c28', trail: '#d6483b', unknown: '#a58bd1' };
-const LABELS = { paved: 'Asphalt/befestigt', gravel: 'Feld-/Schotterweg', trail: 'Pfad', unknown: 'Unbekannt' };
-const FIELDS = [['voltage', 'Spannung (V)'], ['ah', 'Akku (Ah)'], ['motorW', 'Motor Spitze (W)'], ['controllerA', 'Controller (A)'], ['bikeKg', 'Bike (kg)'], ['riderKg', 'Fahrer + Gepäck (kg)'], ['speedKmh', 'Reisetempo (km/h)'], ['riderW', 'Eigenes Treten (W)']];
+const LABELS = { paved: t('Asphalt/befestigt'), gravel: t('Feld-/Schotterweg'), trail: t('Pfad'), unknown: t('Unbekannt') };
+const FIELDS = [['voltage', t('Spannung (V)')], ['ah', t('Akku (Ah)')], ['motorW', t('Motor Spitze (W)')], ['controllerA', t('Controller (A)')], ['bikeKg', t('Bike (kg)')], ['riderKg', t('Fahrer + Gepäck (kg)')], ['speedKmh', t('Reisetempo (km/h)')], ['riderW', t('Eigenes Treten (W)')]];
 const STORE = 'motomaps.bike';
 const TRIP = 'motomaps.trip';
 const SOC = 'motomaps.soc';
@@ -17,7 +18,7 @@ const map = L.map('map', { zoomControl: false }).setView([51.1, 10.4], 6);
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
 const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 19, maxNativeZoom: 17, subdomains: 'abc', attribution: '© OpenStreetMap, SRTM, © OpenTopoMap (CC-BY-SA)' });
 const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Luftbild © Esri, Maxar, Earthstar Geographics' });
-const LAYERS = { 'Topo (zeigt Feldwege)': topo, Satellit: satellite, Straßenkarte: osm };
+const LAYERS = { [t('Topo (zeigt Feldwege)')]: topo, [t('Satellit')]: satellite, [t('Straßenkarte')]: osm };
 const LAYER = 'motomaps.layer';
 let startLayer = topo;
 try { startLayer = LAYERS[localStorage.getItem(LAYER)] || topo; } catch { /* default */ }
@@ -65,12 +66,12 @@ function renderAccessCard() {
   $('vehicle').value = bike.type;
   $('risk-label').hidden = pedelec;
   $('access-card').className = `info-card${pedelec ? ' pedelec' : risk ? ' risk' : ''}`;
-  $('card-title').textContent = pedelec ? 'Pedelec: Feldwege frei' : risk ? 'Wanderwege und gesperrte Wege aktiv' : 'Wanderwege und gesperrte Wege werden gemieden';
+  $('card-title').textContent = pedelec ? t('Pedelec: Feldwege frei') : risk ? t('Wanderwege und gesperrte Wege aktiv') : t('Wanderwege und gesperrte Wege werden gemieden');
   $('card-text').textContent = pedelec
-    ? 'Die Route nutzt auch Wege, die für Kraftfahrzeuge gesperrt sind. Wege mit Fahrradverbot bleiben ausgeschlossen. Beachte die Schilder vor Ort.'
+    ? t('Die Route nutzt auch Wege, die für Kraftfahrzeuge gesperrt sind. Wege mit Fahrradverbot bleiben ausgeschlossen. Beachte die Schilder vor Ort.')
     : risk
-      ? 'Die Route nutzt auch Wanderwege und für Kfz gesperrte Wege (gestrichelt markiert). Was erlaubt ist, hängt vom Land und den Schildern vor Ort ab. Wo es verboten ist, drohen Bußgeld und Probleme mit der Versicherung.'
-      : 'Viele Wander-, Feld- und Waldwege sind nur für Fußgänger, Pedelecs und Fahrräder gedacht. Für dein E-Moto lässt die Route sie deshalb aus. Wenn ein Weg bei dir erlaubt ist, kannst du ihn hier freischalten.';
+      ? t('Die Route nutzt auch Wanderwege und für Kfz gesperrte Wege (gestrichelt markiert). Was erlaubt ist, hängt vom Land und den Schildern vor Ort ab. Wo es verboten ist, drohen Bußgeld und Probleme mit der Versicherung.')
+      : t('Viele Wander-, Feld- und Waldwege sind nur für Fußgänger, Pedelecs und Fahrräder gedacht. Für dein E-Moto lässt die Route sie deshalb aus. Wenn ein Weg bei dir erlaubt ist, kannst du ihn hier freischalten.');
 }
 
 function setVehicle(type) {
@@ -85,7 +86,7 @@ function renderPins() {
   pinLayer.clearLayers();
   points.forEach((p, i) => {
     const icon = L.divIcon({ className: '', html: `<div class="pin">${i + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
-    const m = L.marker([p[1], p[0]], { icon, draggable: true, title: 'Ziehen zum Verschieben, Rechtsklick zum Löschen' }).addTo(pinLayer);
+    const m = L.marker([p[1], p[0]], { icon, draggable: true, title: t('Ziehen zum Verschieben, Rechtsklick zum Löschen') }).addTo(pinLayer);
     m.on('dragend', () => { const g = m.getLatLng(); points[i] = points[i][2] ? [g.lng, g.lat, points[i][2]] : [g.lng, g.lat]; update(); });
     m.on('contextmenu', () => { points.splice(i, 1); update(); });
   });
@@ -99,11 +100,11 @@ async function update() {
     route = null; routeLayer.clearLayers(); map.removeLayer(cursor);
     $('result').hidden = true; $('chart-wrap').hidden = true; map.invalidateSize();
     saveTrip(); renderGaps();
-    status(points.length ? 'Setze einen weiteren Punkt.' : '');
+    status(points.length ? t('Setze einen weiteren Punkt.') : '');
     return;
   }
   controller = new AbortController();
-  status('Route wird berechnet …');
+  status(t('Route wird berechnet …'));
   try {
     const data = await requestRoute({ points, direct: $('direct').checked, vehicle: bike.type, allowRestricted: bike.type === 'emoto' && $('risk').checked, signal: controller.signal });
     if (id !== requestId) return;
@@ -111,8 +112,8 @@ async function update() {
   } catch (err) {
     if (err.name === 'AbortError' || id !== requestId) return;
     const legalOnly = bike.type === 'emoto' && !$('risk').checked;
-    const offline = err instanceof TypeError ? 'Keine Verbindung zum Routing-Dienst.' : err.message;
-    status(`${offline}${legalOnly ? ' Eventuell gibt es hier keine für E-Motos erlaubte Verbindung.' : ''}`, true);
+    const offline = err instanceof TypeError ? t('Keine Verbindung zum Routing-Dienst.') : err.message;
+    status(`${offline}${legalOnly ? t(' Eventuell gibt es hier keine für E-Motos erlaubte Verbindung.') : ''}`, true);
   }
 }
 
@@ -132,13 +133,13 @@ function renderGaps() {
   let shown = 0;
   for (const g of findDetours(route, points)) {
     if (shown++ >= 3) break;
-    card(`Zwischen Punkt ${g.from + 1} und ${g.from + 2} kennt die Karte keine direkte Verbindung: ${dist(g.beeline)} Luftlinie, aber ${dist(g.routed)} Route.`,
-      'Direkt verbinden (Luftlinie)', () => connect(g.from));
+    card(t('Zwischen Punkt {a} und {b} kennt die Karte keine direkte Verbindung: {air} Luftlinie, aber {route} Route.', { a: g.from + 1, b: g.from + 2, air: dist(g.beeline), route: dist(g.routed) }),
+      t('Direkt verbinden (Luftlinie)'), () => connect(g.from));
   }
   for (const f of findFarPins(route, points)) {
     if (shown++ >= 3) break;
-    card(`Punkt ${f.pin + 1} liegt ${dist(f.distance)} neben dem nächsten Weg der Karte. Die Route erreicht ihn deshalb nicht.`,
-      'Direkt verbinden (Luftlinie)', () => connect(Math.max(0, f.pin - 1)));
+    card(t('Punkt {a} liegt {d} neben dem nächsten Weg der Karte. Die Route erreicht ihn deshalb nicht.', { a: f.pin + 1, d: dist(f.distance) }),
+      t('Direkt verbinden (Luftlinie)'), () => connect(Math.max(0, f.pin - 1)));
   }
   // Straight legs, one card per connected run of pins.
   for (let i = 0; i < points.length - 1; i++) {
@@ -146,8 +147,10 @@ function renderGaps() {
     let end = i;
     while (end < points.length - 1 && points[end][2]) end++;
     const from = i, to = end;
-    card(`Punkt ${from + 1} ${to - from > 1 ? 'bis' : 'und'} ${to + 1} sind von Hand verbunden (Luftlinie oder gezeichnet). Ob dort wirklich ein Weg ist, weiß die Karte nicht.`,
-      'Wieder dem Wegenetz folgen', () => { for (let k = from; k < to; k++) points[k].length = 2; update(); });
+    card(to - from > 1
+      ? t('Punkt {a} bis {b} sind von Hand verbunden (Luftlinie oder gezeichnet). Ob dort wirklich ein Weg ist, weiß die Karte nicht.', { a: from + 1, b: to + 1 })
+      : t('Punkt {a} und {b} sind von Hand verbunden (Luftlinie oder gezeichnet). Ob dort wirklich ein Weg ist, weiß die Karte nicht.', { a: from + 1, b: to + 1 }),
+      t('Wieder dem Wegenetz folgen'), () => { for (let k = from; k < to; k++) points[k].length = 2; update(); });
     i = end;
   }
 }
@@ -186,7 +189,7 @@ function elevationGain() {
   }
   return { up, down };
 }
-const fmt = (n, digits = 0) => n.toLocaleString('de-DE', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+const fmt = (n, digits = 0) => n.toLocaleString(locale(), { maximumFractionDigits: digits, minimumFractionDigits: digits });
 function fmtTime(s) { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; }
 
 function renderStats() {
@@ -196,10 +199,10 @@ function renderStats() {
   const v = $('verdict');
   v.className = `verdict ${r.verdict}`;
   v.textContent = r.tooSteepM > 0
-    ? `Nicht machbar: ${fmt(r.tooSteepM)} m zu steil für diesen Motor (ab km ${fmt(r.firstTooSteep / 1000, 1)})`
-    : r.verdict === 'no' ? `Akku reicht nicht: ca. ${fmt(r.rangeKm)} km Reichweite bei ${soc} % Akku`
-    : r.verdict === 'tight' ? 'Knapp: Bei Kälte oder Matsch reicht der Akku evtl. nicht'
-    : 'Machbar, auch mit 25 % Mehrverbrauch';
+    ? t('Nicht machbar: {m} m zu steil für diesen Motor (ab km {km})', { m: fmt(r.tooSteepM), km: fmt(r.firstTooSteep / 1000, 1) })
+    : r.verdict === 'no' ? t('Akku reicht nicht: ca. {km} km Reichweite bei {soc} % Akku', { km: fmt(r.rangeKm), soc })
+    : r.verdict === 'tight' ? t('Knapp: Bei Kälte oder Matsch reicht der Akku evtl. nicht')
+    : t('Machbar, auch mit 25 % Mehrverbrauch');
   $('s-dist').textContent = `${fmt(route.distance / 1000, 1)} km`;
   $('s-time').textContent = fmtTime(r.seconds);
   $('s-up').textContent = `${fmt(e.up)} m`;
@@ -221,10 +224,10 @@ function renderStats() {
   const restricted = route.totals.access.restricted || 0, check = route.totals.access.check || 0, unmarked = route.totals.access.unmarked || 0;
   $('access').hidden = restricted + check + unmarked < 1;
   $('access').textContent = bike.type === 'pedelec'
-    ? `Zufahrt prüfen: ${fmt(restricted / 1000, 1)} km sind auch für Fahrräder eingeschränkt.`
+    ? t('Zufahrt prüfen: {km} km sind auch für Fahrräder eingeschränkt.', { km: fmt(restricted / 1000, 1) })
     : restricted + unmarked >= 1
-      ? `Vor Ort prüfen: ${fmt(restricted / 1000, 1)} km sind ausdrücklich für Kfz gesperrt, ${fmt(unmarked / 1000, 1)} km sind Wanderwege ohne Eintrag, bei ${fmt(check / 1000, 1)} km ist es unklar.`
-      : `Schilder beachten: Bei ${fmt(check / 1000, 1)} km ist nicht eingetragen, ob E-Motos erlaubt sind.`;
+      ? t('Vor Ort prüfen: {closed} km sind ausdrücklich für Kfz gesperrt, {trail} km sind Wanderwege ohne Eintrag, bei {open} km ist es unklar.', { closed: fmt(restricted / 1000, 1), trail: fmt(unmarked / 1000, 1), open: fmt(check / 1000, 1) })
+      : t('Schilder beachten: Bei {km} km ist nicht eingetragen, ob E-Motos erlaubt sind.', { km: fmt(check / 1000, 1) });
   drawChart();
 }
 
@@ -366,7 +369,7 @@ function say(text) {
   if (!nav?.sound || !('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'de-DE';
+  u.lang = locale();
   speechSynthesis.speak(u);
 }
 
@@ -386,15 +389,15 @@ function showHint(near, speed) {
   const d = found && describeHint(found.hint, onto);
   $('nav-icon').innerHTML = arrowSvg(d);
   $('nav-dist').textContent = shownDistance(found ? found.distance : left);
-  $('nav-text').textContent = left < 25 ? 'Ziel erreicht' : d ? d.text : 'Der Route bis zum Ziel folgen';
-  if (left < 25) { if (!nav.said.has('end')) { nav.said.add('end'); say('Du hast dein Ziel erreicht.'); } return; }
+  $('nav-text').textContent = left < 25 ? t('Ziel erreicht') : d ? d.text : t('Der Route bis zum Ziel folgen');
+  if (left < 25) { if (!nav.said.has('end')) { nav.said.add('end'); say(t('Du hast dein Ziel erreicht.')); } return; }
   if (!d) return;
   const at = announceAt(speed), key = found.hint.index, lower = d.text[0].toLowerCase() + d.text.slice(1);
   if (found.distance <= at.now) {
-    if (!nav.said.has(`${key}:now`)) { nav.said.add(`${key}:now`).add(`${key}:early`); say(`Jetzt ${lower}.`); }
+    if (!nav.said.has(`${key}:now`)) { nav.said.add(`${key}:now`).add(`${key}:early`); say(t('Jetzt {text}.', { text: lower })); }
   } else if (found.distance <= at.early && !nav.said.has(`${key}:early`)) {
     nav.said.add(`${key}:early`);
-    say(`In ${spokenDistance(found.distance)} ${lower}.`);
+    say(t('In {dist} {text}.', { dist: spokenDistance(found.distance), text: lower }));
   }
 }
 
@@ -409,7 +412,7 @@ function onFix(pos) {
   const limit = Math.max(35, accuracy + 15);
   nav.offCount = near.d > limit ? nav.offCount + 1 : 0;
   const off = nav.offCount >= 2;
-  if (off && !nav.wasOff) { navigator.vibrate?.([250, 120, 250]); say('Du bist abseits der Route.'); }
+  if (off && !nav.wasOff) { navigator.vibrate?.([250, 120, 250]); say(t('Du bist abseits der Route.')); }
   nav.wasOff = off;
 
   // Direction of travel: along the route while on it, otherwise what the GPS reports.
@@ -436,17 +439,17 @@ function onFix(pos) {
 
   $('nav-warn').hidden = !off;
   if (off) {
-    $('nav-warn').textContent = `Abseits der Route: ${fmt(near.d)} m`;
+    $('nav-warn').textContent = t('Abseits der Route: {m} m', { m: fmt(near.d) });
     nav.line.setLatLngs([[lat, lon], [near.lat, near.lon]]).addTo(map);
   } else map.removeLayer(nav.line);
-  $('nav-msg').textContent = `GPS-Genauigkeit ca. ${fmt(accuracy)} m · © OpenStreetMap`;
+  $('nav-msg').textContent = t('GPS-Genauigkeit ca. {m} m · © OpenStreetMap', { m: fmt(accuracy) });
 }
 
 function onGpsError(err) {
   if (!nav) return;
   $('nav-msg').textContent = err.code === 1
-    ? 'GPS ist blockiert. Erlaube den Standort für diese Seite in den Einstellungen.'
-    : 'Kein GPS-Signal. Die Route bleibt sichtbar.';
+    ? t('GPS ist blockiert. Erlaube den Standort für diese Seite in den Einstellungen.')
+    : t('Kein GPS-Signal. Die Route bleibt sichtbar.');
 }
 
 async function keepScreenOn() {
@@ -455,13 +458,13 @@ async function keepScreenOn() {
 
 const NAV_HANDLERS = ['dragging', 'touchZoom', 'doubleClickZoom', 'scrollWheelZoom', 'boxZoom', 'keyboard'];
 function renderSound() {
-  $('nav-sound').textContent = `Ansagen: ${nav.sound ? 'an' : 'aus'}`;
+  $('nav-sound').textContent = nav.sound ? t('Ansagen: an') : t('Ansagen: aus');
   $('nav-sound').setAttribute('aria-pressed', nav.sound);
 }
 
 function startNav() {
   if (!route) return;
-  if (!navigator.geolocation) return status('Dieses Gerät bietet kein GPS im Browser.', true);
+  if (!navigator.geolocation) return status(t('Dieses Gerät bietet kein GPS im Browser.'), true);
   let sound = true;
   try { sound = localStorage.getItem(VOICE) !== 'off'; } catch { /* default on */ }
   nav = {
@@ -470,13 +473,13 @@ function startNav() {
     line: L.polyline([], { color: '#ff5a4d', weight: 6, dashArray: '4 8' }),
   };
   // Spoken inside the tap, which is what phones require before a page may talk.
-  say('Navigation gestartet.');
+  say(t('Navigation gestartet.'));
   document.body.classList.add('navigating');
   map.removeLayer(pinLayer); map.removeLayer(cursor);
   for (const h of NAV_HANDLERS) map[h].disable();
   map.options.zoomSnap = 0;
-  $('nav').hidden = false; $('nav-warn').hidden = true; $('nav-msg').textContent = 'Suche GPS …';
-  $('nav-text').textContent = 'Suche GPS …'; $('nav-dist').textContent = '–'; $('nav-icon').innerHTML = arrowSvg(null);
+  $('nav').hidden = false; $('nav-warn').hidden = true; $('nav-msg').textContent = t('Suche GPS …');
+  $('nav-text').textContent = t('Suche GPS …'); $('nav-dist').textContent = '–'; $('nav-icon').innerHTML = arrowSvg(null);
   for (const id of ['nav-left', 'nav-speed', 'nav-wh']) $(id).textContent = '–';
   $('nav-clock').textContent = clock(0);
   renderSound();
@@ -506,7 +509,7 @@ function stopNav() {
   map.invalidateSize({ animate: false });
   drawRoute(); renderStats();
   map.fitBounds(route.coords.map((c) => [c[1], c[0]]), { padding: [30, 30], animate: false });
-  status(`Fahrt beendet: ${fmt(ridden / 1000, 1)} km in ${clock(seconds)}`);
+  status(t('Fahrt beendet: {km} km in {time}', { km: fmt(ridden / 1000, 1), time: clock(seconds) }));
 }
 
 $('nav-start').addEventListener('click', startNav);
@@ -516,12 +519,12 @@ $('nav-sound').addEventListener('click', () => {
   nav.sound = !nav.sound;
   try { localStorage.setItem(VOICE, nav.sound ? 'on' : 'off'); } catch { /* optional */ }
   renderSound();
-  if (nav.sound) say('Ansagen sind an.'); else speechSynthesis?.cancel();
+  if (nav.sound) say(t('Ansagen sind an.')); else speechSynthesis?.cancel();
 });
 addEventListener('resize', () => { if (nav) layoutNavMap(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepScreenOn(); });
 
-$('preset').append(new Option('Eigene Werte', ''), ...Object.entries(PRESETS).map(([k, p]) => new Option(p.name, k)));
+$('preset').append(new Option(t('Eigene Werte'), ''), ...Object.entries(PRESETS).map(([k, p]) => new Option(t(p.name), k)));
 $('preset').addEventListener('change', (e) => {
   if (!e.target.value) return;
   const preset = PRESETS[e.target.value], changed = bike.type !== preset.type;
@@ -553,7 +556,7 @@ function endStroke(commit) {
   strokeEndedAt = Date.now();
   const px = simplify(s.px, 3).slice(0, 400);
   if (!commit || px.length < 2 || Math.hypot(px.at(-1)[0] - px[0][0], px.at(-1)[1] - px[0][1]) + px.length < 12) return;
-  if (points.length >= MAX_PINS) return status(`Maximal ${MAX_PINS} Punkte.`, true);
+  if (points.length >= MAX_PINS) return status(t('Maximal {n} Punkte.', { n: MAX_PINS }), true);
   const traced = px.map((p) => { const g = map.containerPointToLatLng(p); return [g.lng, g.lat]; });
   // The line leads from the last pin through the traced points to a new pin at its end.
   if (!points.length) points.push(traced.shift());
@@ -594,7 +597,7 @@ mapEl.addEventListener('contextmenu', (ev) => { if ($('freehand').checked) ev.pr
 
 function addPin(lng, lat) {
   if (nav) return;
-  if (points.length >= MAX_PINS) return status(`Maximal ${MAX_PINS} Punkte.`, true);
+  if (points.length >= MAX_PINS) return status(t('Maximal {n} Punkte.', { n: MAX_PINS }), true);
   if ($('freehand').checked && points.length) points.at(-1)[2] = true;
   points.push([lng, lat]); update();
 }
@@ -605,12 +608,12 @@ map.on('click', (e) => {
 });
 $('direct').addEventListener('change', update);
 $('freehand').addEventListener('change', () => {
-  $('tool-note').textContent = $('freehand').checked ? 'Freihand: Tippen setzt eine gerade Linie. Halten und ziehen zeichnet den Weg nach.' : '';
+  $('tool-note').textContent = $('freehand').checked ? t('Freihand: Tippen setzt eine gerade Linie. Halten und ziehen zeichnet den Weg nach.') : '';
   if ($('freehand').checked) setTimeout(() => { $('tool-note').textContent = ''; }, 6000);
 });
 for (const id of ['undo', 'undo-menu']) $(id).addEventListener('click', () => { points.pop(); if (points.length) points.at(-1).length = 2; update(); });
 $('clear').addEventListener('click', () => {
-  if (points.length > 2 && !confirm(`Alle ${points.length} Punkte und die Route löschen?`)) return;
+  if (points.length > 2 && !confirm(t('Alle {n} Punkte und die Route löschen?', { n: points.length }))) return;
   points = []; update();
 });
 $('gpx').addEventListener('click', exportGpx);
@@ -670,23 +673,28 @@ addEventListener('hashchange', showScreen);
 showScreen();
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '05.12.2026 14:25';
-$('version').textContent = BUILD.startsWith('BUILD') ? 'Lokale Entwicklungsversion' : `Version vom ${BUILD}`;
+const BUILD = '05.12.2026 14:32';
+$('version').textContent = BUILD.startsWith('BUILD') ? t('Lokale Entwicklungsversion') : t('Version vom {build}', { build: BUILD });
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {
   $('refresh-app').disabled = true;
-  $('refresh-app').textContent = 'Wird aktualisiert …';
+  $('refresh-app').textContent = t('Wird aktualisiert …');
   try {
-    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'places.js', 'nav.js', 'energy.js', 'routing.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
+    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'i18n.js', 'places.js', 'nav.js', 'energy.js', 'routing.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
     await Promise.all(files.map((f) => fetch(f, { cache: 'reload' })));
     for (const reg of await navigator.serviceWorker?.getRegistrations() ?? []) await reg.unregister();
     for (const key of await caches.keys()) await caches.delete(key);
     location.replace(`${location.pathname}?v=${Date.now()}`);
   } catch {
     $('refresh-app').disabled = false;
-    $('refresh-app').textContent = 'Keine Verbindung. Erneut versuchen';
+    $('refresh-app').textContent = t('Keine Verbindung. Erneut versuchen');
   }
 });
+// Language choice on the start screen. Every text is set while the page loads, so a change reloads it.
+for (const b of $('lang').children) {
+  b.setAttribute('aria-pressed', b.dataset.lang === lang);
+  b.addEventListener('click', () => { if (b.dataset.lang !== lang) { setLang(b.dataset.lang); location.reload(); } });
+}
 if (new URLSearchParams(location.search).has('v')) history.replaceState(null, '', location.pathname + location.hash);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

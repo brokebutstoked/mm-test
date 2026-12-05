@@ -130,6 +130,7 @@ label.chip input:focus-visible + span { outline: 2px solid var(--accent); outlin
 .home-btn { display: block; margin-bottom: 14px; padding: 22px 20px; border-radius: 12px; border: 1px solid var(--line); border-left: 4px solid var(--accent); background: var(--panel); color: var(--text); text-decoration: none; text-align: left; }
 .home-btn strong { display: block; font-size: 22px; }
 .home-btn span { color: var(--muted); }
+.home-lang { margin: 14px auto 0; width: 220px; }
 .home-update { width: auto; margin: 18px auto 0; padding: 10px 16px; color: var(--muted); }
 .home .home-version { margin: 8px 0 0; font-size: 12px; }
 .home-btn:hover, .link-row:hover { border-color: var(--accent); }

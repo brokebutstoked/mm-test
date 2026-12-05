@@ -1,17 +1,19 @@
+import { t } from './i18n.js';
+
 // Places on the map: public points of interest from OpenStreetMap and the rider's own spots.
 const $ = (id) => document.getElementById(id);
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 const PREFS = 'motomaps.places', SPOTS = 'motomaps.spots', MIN_ZOOM = 12, MAX_SPOTS = 200;
 
 const CATS = {
-  food: { label: 'Cafés & Restaurants', icon: '☕', color: '#b5651d', filter: '["amenity"~"^(cafe|restaurant|fast_food|pub|bar)$"]' },
-  fuel: { label: 'Tankstellen', icon: '⛽', color: '#d6483b', filter: '["amenity"="fuel"]' },
-  charge: { label: 'Ladestationen', icon: '⚡', color: '#3fae6a', filter: '["amenity"="charging_station"]' },
-  shop: { label: 'Supermärkte', icon: '🛒', color: '#2f8cff', filter: '["shop"~"^(supermarket|convenience)$"]' },
-  view: { label: 'Aussichtspunkte', icon: '🔭', color: '#8a5cd0', filter: '["tourism"="viewpoint"]' },
+  food: { label: t('Cafés & Restaurants'), icon: '☕', color: '#b5651d', filter: '["amenity"~"^(cafe|restaurant|fast_food|pub|bar)$"]' },
+  fuel: { label: t('Tankstellen'), icon: '⛽', color: '#d6483b', filter: '["amenity"="fuel"]' },
+  charge: { label: t('Ladestationen'), icon: '⚡', color: '#3fae6a', filter: '["amenity"="charging_station"]' },
+  shop: { label: t('Supermärkte'), icon: '🛒', color: '#2f8cff', filter: '["shop"~"^(supermarket|convenience)$"]' },
+  view: { label: t('Aussichtspunkte'), icon: '🔭', color: '#8a5cd0', filter: '["tourism"="viewpoint"]' },
 };
-const KINDS = { cafe: 'Café', restaurant: 'Restaurant', fast_food: 'Imbiss', pub: 'Kneipe', bar: 'Bar', fuel: 'Tankstelle', charging_station: 'Ladestation', supermarket: 'Supermarkt', convenience: 'Kleiner Laden', viewpoint: 'Aussichtspunkt' };
-const SPOT_TYPES = { hill: ['⛰️', 'Hillclimb'], view: ['🔭', 'Aussicht'], track: ['🏁', 'Strecke'], meet: ['📍', 'Treffpunkt'], warn: ['⚠️', 'Achtung'], other: ['⭐', 'Sonstiges'] };
+const KINDS = { cafe: t('Café'), restaurant: t('Restaurant'), fast_food: t('Imbiss'), pub: t('Kneipe'), bar: t('Bar'), fuel: t('Tankstelle'), charging_station: t('Ladestation'), supermarket: t('Supermarkt'), convenience: t('Kleiner Laden'), viewpoint: t('Aussichtspunkt') };
+const SPOT_TYPES = { hill: ['⛰️', t('Hillclimb')], view: ['🔭', t('Aussicht')], track: ['🏁', t('Strecke')], meet: ['📍', t('Treffpunkt')], warn: ['⚠️', t('Achtung')], other: ['⭐', t('Sonstiges')] };
 
 function categoryOf(tags) {
   if (tags.amenity === 'fuel') return 'fuel';
@@ -29,7 +31,7 @@ export function parsePlaces(json) {
     const id = `${el.type}/${el.id}`;
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || seen.has(id)) continue;
     seen.add(id);
-    const kind = KINDS[tags.amenity] || KINDS[tags.shop] || KINDS[tags.tourism] || 'Ort';
+    const kind = KINDS[tags.amenity] || KINDS[tags.shop] || KINDS[tags.tourism] || t('Ort');
     out.push({ id, lat, lon, cat: categoryOf(tags), kind, name: String(tags.name || kind).slice(0, 80), hours: tags.opening_hours ? String(tags.opening_hours).slice(0, 120) : '' });
   }
   return out;
@@ -69,15 +71,15 @@ export function initPlaces(map, { addRoutePin }) {
       if (!prefs.cats.includes(p.cat)) continue;
       const c = CATS[p.cat], box = el('div', '', 'place-pop');
       box.append(el('strong', p.name), el('span', p.kind));
-      if (p.hours) box.append(el('span', `Geöffnet: ${p.hours}`));
-      box.append(button('Als Routenpunkt setzen', () => { map.closePopup(); addRoutePin(p.lon, p.lat); }));
+      if (p.hours) box.append(el('span', t('Geöffnet: {hours}', { hours: p.hours })));
+      box.append(button(t('Als Routenpunkt setzen'), () => { map.closePopup(); addRoutePin(p.lon, p.lat); }));
       L.marker([p.lat, p.lon], { icon: icon(c.icon, c.color, 'poi'), title: p.name }).bindPopup(box).addTo(poiLayer);
     }
   }
 
   async function refresh() {
     if (!prefs.cats.length) { request?.abort(); places = []; fetched = null; drawPlaces(); return note(''); }
-    if (map.getZoom() < MIN_ZOOM) { poiLayer.clearLayers(); return note('Zoome näher heran, um Orte zu sehen.'); }
+    if (map.getZoom() < MIN_ZOOM) { poiLayer.clearLayers(); return note(t('Zoome näher heran, um Orte zu sehen.')); }
     drawPlaces();
     // What is already loaded is enough when it covers this view and every ticked category.
     if (fetched && prefs.cats.every((c) => fetched.cats.includes(c)) && fetched.bounds.contains(map.getBounds())) return note('');
@@ -86,7 +88,7 @@ export function initPlaces(map, { addRoutePin }) {
     const box = `(${bounds.getSouth().toFixed(5)},${bounds.getWest().toFixed(5)},${bounds.getNorth().toFixed(5)},${bounds.getEast().toFixed(5)})`;
     const cats = [...prefs.cats];
     const query = `[out:json][timeout:20];(${prefs.cats.map((c) => `nwr${CATS[c].filter}${box};`).join('')});out center 400;`;
-    note('Orte werden geladen …');
+    note(t('Orte werden geladen …'));
     // A server that just failed is skipped for five minutes, unless none is left.
     const fresh = OVERPASS.filter((u) => !(Date.now() - (failedAt[u] || 0) < 300000));
     for (const url of fresh.length ? fresh : OVERPASS) {
@@ -101,7 +103,7 @@ export function initPlaces(map, { addRoutePin }) {
         places = found;
         fetched = { cats, bounds };
         drawPlaces();
-        return note(places.length >= 400 ? 'Sehr viele Orte hier. Zoome näher heran, um alle zu sehen.' : places.length ? '' : 'Keine passenden Orte in diesem Ausschnitt eingetragen.');
+        return note(places.length >= 400 ? t('Sehr viele Orte hier. Zoome näher heran, um alle zu sehen.') : places.length ? '' : t('Keine passenden Orte in diesem Ausschnitt eingetragen.'));
       } catch {
         if (mine.signal.aborted) return;
         failedAt[url] = Date.now();
@@ -110,29 +112,29 @@ export function initPlaces(map, { addRoutePin }) {
         mine.signal.removeEventListener('abort', stop);
       }
     }
-    if (request === mine) note('Die Orte konnten gerade nicht geladen werden. Verschiebe die Karte, um es erneut zu versuchen.');
+    if (request === mine) note(t('Die Orte konnten gerade nicht geladen werden. Verschiebe die Karte, um es erneut zu versuchen.'));
   }
   const refreshSoon = () => { clearTimeout(timer); timer = setTimeout(refresh, 700); };
 
   function saveSpots() { store(SPOTS, spots); drawSpots(); }
   function shareSpot(s) {
     const url = `${location.origin}${location.pathname}?spot=${spotToQuery(s)}`;
-    if (navigator.share) return navigator.share({ title: `MotoMaps Spot: ${s.name}`, url }).catch(() => {});
-    navigator.clipboard?.writeText(url).then(() => note('Link zum Spot kopiert.'), () => prompt('Link zum Spot:', url));
+    if (navigator.share) return navigator.share({ title: t('MotoMaps Spot: {name}', { name: s.name }), url }).catch(() => {});
+    navigator.clipboard?.writeText(url).then(() => note(t('Link zum Spot kopiert.')), () => prompt(t('Link zum Spot:'), url));
   }
   function spotPopup(s) {
     const box = el('div', '', 'place-pop'), name = el('input'), type = el('select');
-    name.type = 'text'; name.maxLength = 40; name.value = s.name; name.setAttribute('aria-label', 'Name des Spots');
-    type.setAttribute('aria-label', 'Art des Spots');
+    name.type = 'text'; name.maxLength = 40; name.value = s.name; name.setAttribute('aria-label', t('Name des Spots'));
+    type.setAttribute('aria-label', t('Art des Spots'));
     type.append(...Object.entries(SPOT_TYPES).map(([k, [symbol, label]]) => new Option(`${symbol} ${label}`, k, false, k === s.type)));
     const row = el('div', '', 'row');
     row.append(
-      button('Speichern', () => { s.name = name.value.trim().slice(0, 40) || 'Mein Spot'; s.type = type.value; map.closePopup(); saveSpots(); }, 'primary'),
-      button('Teilen', () => shareSpot({ ...s, name: name.value.trim() || s.name, type: type.value })),
+      button(t('Speichern'), () => { s.name = name.value.trim().slice(0, 40) || t('Mein Spot'); s.type = type.value; map.closePopup(); saveSpots(); }, 'primary'),
+      button(t('Teilen'), () => shareSpot({ ...s, name: name.value.trim() || s.name, type: type.value })),
     );
     box.append(name, type, row,
-      button('Als Routenpunkt setzen', () => { map.closePopup(); addRoutePin(s.lon, s.lat); }),
-      button('Spot löschen', () => { if (confirm(`Spot „${s.name}“ löschen?`)) { spots = spots.filter((x) => x.id !== s.id); map.closePopup(); saveSpots(); } }, 'del'));
+      button(t('Als Routenpunkt setzen'), () => { map.closePopup(); addRoutePin(s.lon, s.lat); }),
+      button(t('Spot löschen'), () => { if (confirm(t('Spot „{name}“ löschen?', { name: s.name }))) { spots = spots.filter((x) => x.id !== s.id); map.closePopup(); saveSpots(); } }, 'del'));
     return box;
   }
   function drawSpots(openId = null) {
@@ -145,7 +147,7 @@ export function initPlaces(map, { addRoutePin }) {
     $('spot-count').textContent = spots.length ? `(${spots.length})` : '';
   }
   function addSpot(spot) {
-    if (spots.length >= MAX_SPOTS) { note(`Maximal ${MAX_SPOTS} Spots.`); return null; }
+    if (spots.length >= MAX_SPOTS) { note(t('Maximal {n} Spots.', { n: MAX_SPOTS })); return null; }
     const s = { id: Date.now(), ...spot };
     spots.push(s);
     prefs.spots = true; $('spots-on').checked = true; store(PREFS, prefs);
@@ -155,9 +157,9 @@ export function initPlaces(map, { addRoutePin }) {
   }
   function setPlacing(on) {
     placing = on;
-    $('spot-add').textContent = on ? 'Abbrechen' : '+ Spot';
+    $('spot-add').textContent = on ? t('Abbrechen') : t('+ Spot');
     $('spot-add').classList.toggle('active', on);
-    note(on ? 'Tippe auf die Karte, wo dein Spot liegen soll.' : '');
+    note(on ? t('Tippe auf die Karte, wo dein Spot liegen soll.') : '');
   }
 
   // Menu
@@ -186,7 +188,7 @@ export function initPlaces(map, { addRoutePin }) {
   // A spot someone shared arrives in the address. Ask before keeping it.
   const shared = spotFromQuery(new URLSearchParams(location.search).get('spot'));
   if (new URLSearchParams(location.search).has('spot')) history.replaceState(null, '', `${location.pathname}#map`);
-  if (shared && confirm(`Spot „${shared.name}“ (${SPOT_TYPES[shared.type][1]}) zu deiner Karte hinzufügen?`)) {
+  if (shared && confirm(t('Spot „{name}“ ({type}) zu deiner Karte hinzufügen?', { name: shared.name, type: SPOT_TYPES[shared.type][1] }))) {
     const s = addSpot(shared);
     if (s) map.setView([s.lat, s.lon], 15);
   }
@@ -196,7 +198,7 @@ export function initPlaces(map, { addRoutePin }) {
     consumeClick(latlng) {
       if (!placing) return false;
       setPlacing(false);
-      addSpot({ lat: latlng.lat, lon: latlng.lng, type: 'hill', name: 'Mein Spot' });
+      addSpot({ lat: latlng.lat, lon: latlng.lng, type: 'hill', name: t('Mein Spot') });
       return true;
     },
   };

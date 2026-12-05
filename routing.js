@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { buildProfile } from './profile.js';
 import { joinParts, normalizeRoute, shapePart, splitGroups } from './route.js';
 
@@ -10,7 +11,7 @@ async function profileId(options, signal, refresh) {
   if (!refresh && profileIds.has(key)) return profileIds.get(key);
   const res = await fetch(`${BROUTER}/profile`, { method: 'POST', body: buildProfile(options), signal });
   const data = await res.json();
-  if (data.error || !data.profileid) throw new Error('Das Routing-Profil wurde abgelehnt.');
+  if (data.error || !data.profileid) throw new Error(t('Das Routing-Profil wurde abgelehnt.'));
   profileIds.set(key, data.profileid);
   return data.profileid;
 }
@@ -25,8 +26,8 @@ async function routeGroup(group, options, vehicle, signal, refresh = false) {
   const text = await res.text();
   if (!res.ok || !text.trimStart().startsWith('{')) {
     if (!refresh && /profile/i.test(text)) return routeGroup(group, options, vehicle, signal, true);
-    if (/island|not.*found|position/i.test(text)) throw new Error('Route nicht möglich. Liegen alle Punkte nahe an einem verbundenen Weg?');
-    throw new Error('Der Routing-Dienst antwortet gerade nicht.');
+    if (/island|not.*found|position/i.test(text)) throw new Error(t('Route nicht möglich. Liegen alle Punkte nahe an einem verbundenen Weg?'));
+    throw new Error(t('Der Routing-Dienst antwortet gerade nicht.'));
   }
   const part = normalizeRoute(JSON.parse(text), vehicle);
   if (routed.size > 200) routed.clear();
