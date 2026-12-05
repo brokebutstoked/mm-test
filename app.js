@@ -524,7 +524,10 @@ $('freehand').addEventListener('change', () => {
   if ($('freehand').checked) setTimeout(() => { $('tool-note').textContent = ''; }, 6000);
 });
 $('undo').addEventListener('click', () => { points.pop(); if (points.length) points.at(-1).length = 2; update(); });
-$('clear').addEventListener('click', () => { points = []; update(); });
+$('clear').addEventListener('click', () => {
+  if (points.length > 2 && !confirm(`Alle ${points.length} Punkte und die Route löschen?`)) return;
+  points = []; update();
+});
 $('gpx').addEventListener('click', exportGpx);
 renderBikeForm();
 renderAccessCard();
@@ -580,5 +583,25 @@ function showScreen() {
 }
 addEventListener('hashchange', showScreen);
 showScreen();
+
+// The deploy step replaces this stamp, so the start screen shows which version is running.
+const BUILD = '05.12.2026 09:51';
+$('version').textContent = BUILD.startsWith('BUILD') ? 'Lokale Entwicklungsversion' : `Version vom ${BUILD}`;
+// Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
+$('refresh-app').addEventListener('click', async () => {
+  $('refresh-app').disabled = true;
+  $('refresh-app').textContent = 'Wird aktualisiert …';
+  try {
+    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'places.js', 'energy.js', 'routing.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
+    await Promise.all(files.map((f) => fetch(f, { cache: 'reload' })));
+    for (const reg of await navigator.serviceWorker?.getRegistrations() ?? []) await reg.unregister();
+    for (const key of await caches.keys()) await caches.delete(key);
+    location.replace(`${location.pathname}?v=${Date.now()}`);
+  } catch {
+    $('refresh-app').disabled = false;
+    $('refresh-app').textContent = 'Keine Verbindung. Erneut versuchen';
+  }
+});
+if (new URLSearchParams(location.search).has('v')) history.replaceState(null, '', location.pathname + location.hash);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
