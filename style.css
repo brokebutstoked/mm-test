@@ -105,13 +105,20 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .hero strong { font-size: 40px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .card { margin-top: 12px; padding: 4px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .card h2 { margin: 10px 0 2px; color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.cols .card { padding: 4px 12px; min-width: 0; }
+.cols .card h2 { white-space: nowrap; letter-spacing: .03em; }
 .rows { margin: 0; }
-.rows div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.rows div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
 .rows div:first-child { border-top: 0; }
-.rows dt { font-size: 16px; }
-.rows dd { margin: 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rows dt { font-size: 16px; white-space: nowrap; }
+.rows dd { margin: 0; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rows div.on dt, .rows div.on dd { color: var(--accent); }
 .rows div.open dd { color: var(--muted); font-weight: 400; }
+.trio { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 12px 0 0; padding: 10px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); text-align: center; }
+.trio div + div { border-left: 1px solid var(--line); }
+.trio dt { color: var(--muted); font-size: 12px; }
+.trio dd { margin: 2px 0 0; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #c-save { margin-top: 14px; }
 #c-save .row { margin-top: 0; }
 #c-save input { padding: 12px; font-size: 16px; }
@@ -128,6 +135,5 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 #c-table tr.run { cursor: pointer; }
 #c-table td.best { color: var(--ok); font-weight: 700; }
 #c-table td.detail { padding: 0 12px 12px; text-align: left; background: var(--bg); }
-#c-table td.detail .rows dt { font-size: 14px; } #c-table td.detail .rows dd { font-size: 16px; }
-#c-table td.detail .rows div { padding: 7px 0; }
+#c-table td.detail .card, #c-table td.detail .trio { background: var(--panel); }
 button.del { margin-top: 8px; color: #ff8b80; }

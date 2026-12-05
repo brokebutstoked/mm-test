@@ -100,9 +100,25 @@ function row(label, value, cls = '') {
   div.append(dt, dd);
   return div;
 }
-// While a run is going, a value that is not reached yet shows as pending instead of a bare dash.
-const pending = (t) => (Number.isFinite(t) ? fmtT(t) : state === 'running' ? 'läuft …' : 'nicht erreicht');
-const timeRow = (label, t, on = false) => row(label, pending(t), `${on ? 'on' : ''}${Number.isFinite(t) ? '' : ' open'}`.trim());
+// Two columns side by side: speed targets on the left, distances on the right.
+function columns(times, target = -1) {
+  const m = METRICS[prefs.unit], wrap = document.createElement('div');
+  wrap.className = 'cols';
+  const column = (title, items) => {
+    const card = document.createElement('section'), h = document.createElement('h2'), dl = document.createElement('dl');
+    card.className = 'card'; dl.className = 'rows'; h.textContent = title;
+    dl.append(...items.map((it, i) => row(it.label, Number.isFinite(times[it.key]) ? fmtT(times[it.key]) : '–', `${i === target && items === m.speeds ? 'on' : ''}${Number.isFinite(times[it.key]) ? '' : ' open'}`.trim())));
+    card.append(h, dl);
+    return card;
+  };
+  wrap.append(column('Geschwindigkeit', m.speeds), column('Distanz', m.dists));
+  return wrap;
+}
+const summary = (vmax, dist, elapsed) => [
+  row('Höchsttempo', Number.isFinite(vmax) ? fmtV(vmax) : '–'),
+  row('Strecke', Number.isFinite(dist) ? fmtD(dist) : '–'),
+  ...(elapsed === undefined ? [] : [row('Dauer', fmtT(elapsed))]),
+];
 
 function render() {
   const m = METRICS[prefs.unit], target = m.speeds[prefs.target], times = result?.times ?? {};
@@ -130,9 +146,8 @@ function render() {
   if (result) {
     $('c-hero-label').textContent = `${target.label} ${m.unit}`;
     $('c-hero').textContent = Number.isFinite(times[target.key]) ? fmtT(times[target.key]) : '–';
-    $('c-speeds').replaceChildren(...m.speeds.map((s, i) => timeRow(`${s.label} ${m.unit}`, times[s.key], i === prefs.target)));
-    $('c-dists').replaceChildren(...m.dists.map((d) => timeRow(d.label, times[d.key])));
-    $('c-run').replaceChildren(row('Höchsttempo', fmtV(result.vmax)), row('Strecke', fmtD(result.dist)), row('Dauer', fmtT(elapsedNow())));
+    $('c-cols').replaceChildren(columns(times, prefs.target));
+    $('c-run').replaceChildren(...summary(result.vmax, result.dist, elapsedNow()));
   }
 
   const full = runs.length >= MAX_RUNS;
@@ -181,19 +196,14 @@ export function renderRuns() {
     if (openRun !== r.id) return [tr];
 
     const detail = document.createElement('tr'), td = document.createElement('td'), dl = document.createElement('dl'), del = document.createElement('button');
-    td.colSpan = cols.length + 1; td.className = 'detail'; dl.className = 'rows';
-    dl.append(
-      ...m.speeds.map((s) => row(`${s.label} ${m.unit}`, fmtT(r.times[s.key]))),
-      ...m.dists.map((d) => row(`Zeit bis ${d.label}`, fmtT(r.times[d.key]))),
-      row('Höchsttempo', Number.isFinite(r.vmax) ? fmtV(r.vmax) : '–'),
-      row('Strecke', Number.isFinite(r.dist) ? fmtD(r.dist) : '–'),
-    );
+    td.colSpan = cols.length + 1; td.className = 'detail'; dl.className = 'trio';
+    dl.append(...summary(r.vmax, r.dist));
     del.type = 'button'; del.className = 'del'; del.textContent = 'Diesen Lauf löschen';
     del.addEventListener('click', () => {
       if (!confirm(`Lauf „${r.title}“ löschen?`)) return;
       runs = runs.filter((x) => x.id !== r.id); store(RUNS, runs); openRun = null; renderRuns(); render();
     });
-    td.append(dl, del); detail.append(td);
+    td.append(columns(r.times), dl, del); detail.append(td);
     return [tr, detail];
   });
   $('c-table').replaceChildren(head, ...rows);
