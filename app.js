@@ -5,6 +5,7 @@ import { bearing, findDetours, findFarPins, kindOfSurface, simplify } from './ro
 import { announceAt, arrowSvg, clock, describeHint, nextHint, shownDistance, spokenDistance, zoomForSpeed } from './nav.js';
 import { showCheck, renderRuns } from './check-ui.js';
 import { initPlaces } from './places.js';
+import { encodeTrip, tripFromText } from './share.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { paved: '#6f8fa8', gravel: '#f28c28', trail: '#d6483b', unknown: '#a58bd1' };
@@ -345,6 +346,39 @@ function restoreTrip() {
   } catch { /* start empty */ }
 }
 
+// Sharing: the link carries pins and options, the other phone calculates the same route from them.
+function shareNote(text) {
+  $('share-note').textContent = text; $('share-note').hidden = !text;
+  if (text) setTimeout(() => { if ($('share-note').textContent === text) shareNote(''); }, 8000);
+}
+function shareTrip() {
+  if (!route) return;
+  const code = encodeTrip({ points, direct: $('direct').checked, risk: $('risk').checked, vehicle: bike.type });
+  const url = `${location.origin}${location.pathname}?r=${code}`;
+  const text = t('MotoMaps Strecke: {km} km, ca. {time} Fahrzeit', { km: fmt(route.distance / 1000, 1), time: fmtTime(simulate(route, bike, soc).seconds) });
+  if (navigator.share) return navigator.share({ title: t('MotoMaps Strecke'), text, url }).catch(() => {});
+  navigator.clipboard?.writeText(url).then(() => shareNote(t('Link zur Strecke kopiert. Füge ihn in eine Nachricht ein.')), () => prompt(t('Link zur Strecke:'), url));
+}
+// Returns false when the text holds no route or the rider keeps their own.
+function openShared(text) {
+  const trip = tripFromText(text);
+  if (!trip) { alert(t('In diesem Link steckt keine lesbare Strecke.')); return false; }
+  const same = JSON.stringify(trip.points) === JSON.stringify(points);
+  if (points.length >= 2 && !same && !confirm(t('Geteilte Strecke öffnen? Deine jetzige Strecke mit {n} Punkten wird ersetzt.', { n: points.length }))) return false;
+  if (nav) stopNav();
+  points = trip.points; route = null;
+  $('direct').checked = trip.direct;
+  $('risk').checked = trip.risk;
+  // The route only matches when it is calculated for the same kind of vehicle.
+  if (setVehicle(trip.vehicle)) { $('vehicle').value = trip.vehicle; $('preset').value = ''; saveBike(); }
+  setEditing(false);
+  history.replaceState(null, '', `${location.pathname}#map`);
+  showScreen();
+  map.fitBounds(points.map((p) => [p[1], p[0]]), { padding: [30, 30] });
+  update();
+  return true;
+}
+
 // Live ride: GPS position on the planned route.
 const METERS_PER_DEG = 111320;
 let nav = null;
@@ -661,6 +695,11 @@ $('clear').addEventListener('click', () => {
   points = []; update();
 });
 $('gpx').addEventListener('click', exportGpx);
+$('share-trip').addEventListener('click', shareTrip);
+$('open-shared').addEventListener('click', () => {
+  const text = prompt(t('Füge hier den Link ein, den du bekommen hast:'));
+  if (text) openShared(text);
+});
 renderBikeForm();
 renderAccessCard();
 restoreTrip();
@@ -716,16 +755,20 @@ function showScreen() {
 }
 addEventListener('hashchange', showScreen);
 showScreen();
+// Opened through a shared link: load that route and drop the code from the address.
+if (new URLSearchParams(location.search).has('r')) {
+  if (!openShared(location.search)) history.replaceState(null, '', location.pathname + location.hash);
+}
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '05.12.2026 18:37';
+const BUILD = '06.12.2026 09:06';
 $('version').textContent = BUILD.startsWith('BUILD') ? t('Lokale Entwicklungsversion') : t('Version vom {build}', { build: BUILD });
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {
   $('refresh-app').disabled = true;
   $('refresh-app').textContent = t('Wird aktualisiert …');
   try {
-    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'i18n.js', 'places.js', 'nav.js', 'energy.js', 'routing.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
+    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'i18n.js', 'places.js', 'share.js', 'nav.js', 'energy.js', 'routing.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
     await Promise.all(files.map((f) => fetch(f, { cache: 'reload' })));
     for (const reg of await navigator.serviceWorker?.getRegistrations() ?? []) await reg.unregister();
     for (const key of await caches.keys()) await caches.delete(key);
