@@ -761,7 +761,7 @@ if (new URLSearchParams(location.search).has('r')) {
 }
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '06.12.2026 09:06';
+const BUILD = '06.12.2026 11:11';
 $('version').textContent = BUILD.startsWith('BUILD') ? t('Lokale Entwicklungsversion') : t('Version vom {build}', { build: BUILD });
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {

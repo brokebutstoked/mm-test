@@ -1,5 +1,5 @@
 import { dec, locale, t } from './i18n.js';
-import { METRICS, STILL, analyze } from './motocheck.js';
+import { METRICS, STILL, analyze, curve } from './motocheck.js';
 
 const $ = (id) => document.getElementById(id);
 const RUNS = 'motomaps.runs', PREFS = 'motomaps.check', MAX_RUNS = 10;
@@ -84,6 +84,7 @@ function syncGps() {
 
 function finish() {
   state = 'done';
+  if (result) result.curve = curve(samples, result.t0, result.elapsed);
   samples = [];
   render();
   syncGps();
@@ -115,6 +116,76 @@ function columns(times) {
   wrap.append(column(t('Geschwindigkeit'), m.speeds), column(t('Distanz'), m.dists));
   return wrap;
 }
+// Diagram of a finished run: speed over time, with the reached speed targets as dots and the distances as dashed lines.
+function chartCard(run) {
+  const card = document.createElement('section'), h = document.createElement('h2'), canvas = document.createElement('canvas');
+  card.className = 'card run-chart'; h.textContent = t('Tempo über die Zeit');
+  canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', t('Tempo über die Zeit'));
+  canvas._run = run;
+  card.append(h, canvas);
+  return card;
+}
+function drawCharts() {
+  for (const c of document.querySelectorAll('.run-chart canvas')) drawChart(c, c._run);
+}
+function drawChart(c, run) {
+  const w = c.clientWidth, h = c.clientHeight, pts = run.curve;
+  if (!w || !h || !pts || pts.length < 2) return;
+  const m = METRICS[prefs.unit], dpr = devicePixelRatio || 1, pad = { l: 34, r: 12, t: 22, b: 22 };
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#f28c28';
+  const tMax = Math.max(pts.at(-1)[0], 1), top = Math.max(...pts.map((p) => p[1])) * m.perMs;
+  const step = top <= 25 ? 5 : top <= 50 ? 10 : top <= 120 ? 20 : 50, vMax = Math.max(step, Math.ceil(top / step) * step);
+  const x = (s) => pad.l + s / tMax * (w - pad.l - pad.r), y = (v) => pad.t + (1 - v / vMax) * (h - pad.t - pad.b), base = h - pad.b;
+  c.width = w * dpr; c.height = h * dpr;
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  g.font = '11px system-ui'; g.lineWidth = 1;
+  // grid: speed left, time below
+  const lines = vMax / step > 6 ? step * 2 : step;
+  for (let v = 0; v <= vMax; v += lines) {
+    g.strokeStyle = '#343b40'; g.beginPath(); g.moveTo(pad.l, y(v)); g.lineTo(w - pad.r, y(v)); g.stroke();
+    g.fillStyle = '#a2adb3'; g.textAlign = 'right'; g.fillText(String(v), pad.l - 6, y(v) + 4);
+  }
+  g.textAlign = 'left'; g.fillText(m.unit, 2, 11);
+  for (let i = 0; i <= 4; i++) {
+    const s = tMax * i / 4;
+    g.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center';
+    g.fillText(`${dec(s, tMax < 20 ? 1 : 0)} s`, x(s), h - 6);
+  }
+  // the curve
+  g.beginPath(); g.moveTo(x(0), base);
+  for (const [s, v] of pts) g.lineTo(x(s), y(v * m.perMs));
+  g.lineTo(x(pts.at(-1)[0]), base); g.closePath();
+  g.globalAlpha = 0.25; g.fillStyle = accent; g.fill(); g.globalAlpha = 1;
+  g.beginPath();
+  pts.forEach(([s, v], i) => (i ? g.lineTo(x(s), y(v * m.perMs)) : g.moveTo(x(s), y(v * m.perMs))));
+  g.strokeStyle = accent; g.lineWidth = 2.5; g.lineJoin = 'round'; g.stroke();
+  // distances: dashed lines, labels along the top and never on top of each other
+  let lastLabel = -Infinity;
+  g.lineWidth = 1;
+  for (const d of m.dists) {
+    const s = run.times[d.key];
+    if (!Number.isFinite(s) || s > tMax) continue;
+    g.strokeStyle = '#a2adb3'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(x(s), pad.t); g.lineTo(x(s), base); g.stroke(); g.setLineDash([]);
+    const width = g.measureText(d.label).width, left = Math.max(lastLabel + 6, Math.min(x(s) - width / 2, w - pad.r - width));
+    g.fillStyle = '#e8edf0'; g.textAlign = 'left'; g.fillText(d.label, left, pad.t - 6);
+    lastLabel = left + width;
+  }
+  // speed targets: a dot where the speed was reached
+  for (const sp of m.speeds) {
+    const s = run.times[sp.key];
+    if (!Number.isFinite(s) || s > tMax) continue;
+    const px = x(s), py = y(sp.v * m.perMs), label = `${sp.label.slice(2)} · ${dec(s)} s`;
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(px, py, 4, 0, 2 * Math.PI); g.fill();
+    g.strokeStyle = accent; g.lineWidth = 2; g.stroke();
+    const right = px + 8 + g.measureText(label).width > w - pad.r;
+    g.textAlign = right ? 'right' : 'left';
+    // a dark outline keeps the label readable where it crosses a line
+    g.strokeStyle = '#1e2326'; g.lineWidth = 4; g.strokeText(label, px + (right ? -8 : 8), py + 14);
+    g.fillStyle = '#fff'; g.fillText(label, px + (right ? -8 : 8), py + 14);
+  }
+}
+
 const summary = (vmax, dist, elapsed) => [
   row(t('Höchsttempo'), Number.isFinite(vmax) ? fmtV(vmax) : '–'),
   row(t('Strecke'), Number.isFinite(dist) ? fmtD(dist) : '–'),
@@ -140,7 +211,15 @@ function render() {
   if (result) {
     $('c-cols').replaceChildren(columns(times));
     $('c-run').replaceChildren(...summary(result.vmax, result.dist, elapsedNow()));
-  }
+    // The diagram is drawn once the run is over and stays untouched while GPS values keep coming in.
+    const shown = $('c-chart').firstChild?.querySelector('canvas');
+    if (state !== 'done' || !result.curve) $('c-chart').replaceChildren();
+    else if (shown?._run !== result || shown._unit !== prefs.unit) {
+      $('c-chart').replaceChildren(chartCard(result));
+      $('c-chart').querySelector('canvas')._unit = prefs.unit;
+    }
+    drawCharts();
+  } else $('c-chart').replaceChildren();
 
   const full = runs.length >= MAX_RUNS;
   $('c-save').hidden = !(state === 'done' && hasTime);
@@ -195,10 +274,11 @@ export function renderRuns() {
       if (!confirm(t('Lauf „{title}“ löschen?', { title: r.title }))) return;
       runs = runs.filter((x) => x.id !== r.id); store(RUNS, runs); openRun = null; renderRuns(); render();
     });
-    td.append(columns(r.times), dl, del); detail.append(td);
+    td.append(columns(r.times), ...(r.curve?.length > 1 ? [chartCard(r)] : []), dl, del); detail.append(td);
     return [tr, detail];
   });
   $('c-table').replaceChildren(head, ...rows);
+  drawCharts();
 }
 
 $('c-action').addEventListener('click', () => {
@@ -215,13 +295,14 @@ $('c-save-form').addEventListener('submit', (e) => {
   e.preventDefault();
   if (state !== 'done' || !result || runs.length >= MAX_RUNS) return;
   const title = $('c-title').value.trim() || t('Lauf {date}', { date: new Date().toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' }) });
-  runs.unshift({ id: Date.now(), title, date: Date.now(), times: result.times, vmax: result.vmax, dist: result.dist });
+  runs.unshift({ id: Date.now(), title, date: Date.now(), times: result.times, vmax: result.vmax, dist: result.dist, curve: result.curve });
   store(RUNS, runs);
   state = 'idle'; result = null;
   render();
 });
 setInterval(() => { if (state === 'running' && visible) render(); }, 200);
 document.addEventListener('visibilitychange', keepScreenOn);
+addEventListener('resize', drawCharts);
 
 export function showCheck(on) {
   visible = on;

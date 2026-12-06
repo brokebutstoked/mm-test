@@ -60,3 +60,10 @@ export function analyze(samples) {
   }
   return { started: true, done, t0, times, dist, vmax, elapsed: end.t - t0 };
 }
+
+// The speed curve of a finished run for the diagram: [seconds since launch, m/s], thinned out to at most `max` points.
+export function curve(samples, t0, elapsed, max = 120) {
+  const pts = [[0, 0], ...samples.filter((s) => s.t > t0 && s.t <= t0 + elapsed + 1e-6).map((s) => [s.t - t0, s.v])];
+  const step = Math.ceil(pts.length / max);
+  return pts.filter((_, i) => i % step === 0 || i === pts.length - 1).map(([t, v]) => [Math.round(t * 100) / 100, Math.round(v * 100) / 100]);
+}

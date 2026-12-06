@@ -85,6 +85,7 @@ const EN = {
   'Speichern': 'Save', 'Teilen': 'Share', 'Spot löschen': 'Delete spot', 'Mein Spot': 'My spot',
   'Spot „{name}“ löschen?': 'Delete spot "{name}"?',
   'Maximal {n} Spots.': 'At most {n} spots.',
+  'Tempo über die Zeit': 'Speed over time',
   'Strecke teilen': 'Share route', 'Geteilte Strecke öffnen': 'Open shared route',
   'MotoMaps Strecke': 'MotoMaps route',
   'MotoMaps Strecke: {km} km, ca. {time} Fahrzeit': 'MotoMaps route: {km} km, about {time} riding time',
