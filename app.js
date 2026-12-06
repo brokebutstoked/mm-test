@@ -13,6 +13,7 @@ const LABELS = { paved: t('Asphalt/befestigt'), gravel: t('Feld-/Schotterweg'), 
 const FIELDS = [['voltage', t('Spannung (V)')], ['ah', t('Akku (Ah)')], ['motorW', t('Motor Spitze (W)')], ['controllerA', t('Controller (A)')], ['bikeKg', t('Bike (kg)')], ['riderKg', t('Fahrer + Gepäck (kg)')], ['speedKmh', t('Reisetempo (km/h)')], ['riderW', t('Eigenes Treten (W)')]];
 const STORE = 'motomaps.bike';
 const TRIP = 'motomaps.trip';
+const RIDE = 'motomaps.ride';
 const SOC = 'motomaps.soc';
 
 const map = L.map('map', { zoomControl: false }).setView([51.1, 10.4], 6);
@@ -37,6 +38,8 @@ setTimeout(topoFallback, 6000);
 const routeLayer = L.layerGroup().addTo(map);
 const pinLayer = L.layerGroup().addTo(map);
 const cursor = L.circleMarker([0, 0], { radius: 6, color: '#fff', fillColor: '#111', fillOpacity: 1 });
+// progress: how far the route has been ridden, { i, lat, lon, along, ridden, seconds }. It survives closing the app.
+let progress = null;
 let points = [], route = null, requestId = 0, controller = null, bike = loadBike();
 
 // How full the battery is right now. Kept between visits, because it rarely is exactly 100 %.
@@ -114,7 +117,7 @@ async function update() {
   controller?.abort();
   const id = ++requestId;
   if (points.length < 2) {
-    route = null; routeLayer.clearLayers(); map.removeLayer(cursor);
+    route = null; setProgress(null); routeLayer.clearLayers(); map.removeLayer(cursor);
     $('result').hidden = true; $('chart-wrap').hidden = true; map.invalidateSize();
     saveTrip(); renderGaps();
     status(points.length ? t('Setze einen weiteren Punkt.') : '');
@@ -125,7 +128,7 @@ async function update() {
   try {
     const data = await requestRoute({ points, direct: $('direct').checked, vehicle: bike.type, allowRestricted: bike.type === 'emoto' && $('risk').checked, signal: controller.signal });
     if (id !== requestId) return;
-    route = data; status(''); drawRoute(); renderStats(); saveTrip(); renderGaps();
+    route = data; setProgress(null); status(''); drawRoute(); renderStats(); saveTrip(); renderGaps();
   } catch (err) {
     if (err.name === 'AbortError' || id !== requestId) return;
     const legalOnly = bike.type === 'emoto' && !$('risk').checked;
@@ -172,8 +175,27 @@ function renderGaps() {
   }
 }
 
+function setProgress(next) {
+  progress = next;
+  try {
+    if (!next || !route) localStorage.removeItem(RIDE);
+    else localStorage.setItem(RIDE, JSON.stringify({ ...next, dist: route.distance }));
+  } catch { /* stays for this visit only */ }
+}
+// What is still ahead: the whole route, or the part after the ridden stretch.
+function routeAhead() {
+  if (!progress) return route;
+  const i = progress.i, start = route.cum[i];
+  return { coords: route.coords.slice(i), cum: route.cum.slice(i).map((c) => c - start), surface: route.surface.slice(i), distance: route.distance - start };
+}
+function renderProgress() {
+  $('ride-progress').hidden = !progress;
+  $('nav-start').textContent = progress ? t('Fahrt fortsetzen') : t('Fahrt starten');
+  if (progress) $('ride-text').textContent = t('{done} km sind gefahren. Distanz, Fahrzeit und Akku gelten für die restlichen {left} km.', { done: fmt(progress.along / 1000, 1), left: fmt((route.distance - progress.along) / 1000, 1) });
+}
+
 // from: { i, lat, lon } draws only what lies ahead of that spot on segment i (the ridden part disappears).
-function drawRoute(from = null) {
+function drawRoute(from = progress) {
   routeLayer.clearLayers();
   const base = from ? from.i : 0, all = route.coords.map((c) => [c[1], c[0]]);
   const latlngs = from ? [[from.lat, from.lon], ...all.slice(base + 1)] : all;
@@ -198,9 +220,9 @@ function drawRoute(from = null) {
   }
 }
 
-function elevationGain() {
-  let up = 0, down = 0, ref = route.coords[0][2] ?? 0;
-  for (const c of route.coords) {
+function elevationGain(coords) {
+  let up = 0, down = 0, ref = coords[0][2] ?? 0;
+  for (const c of coords) {
     const d = (c[2] ?? ref) - ref;
     if (Math.abs(d) >= 3) { if (d > 0) up += d; else down -= d; ref = c[2]; }
   }
@@ -211,7 +233,8 @@ function fmtTime(s) { const m = Math.round(s / 60); return m < 60 ? `${m} min` :
 
 function renderStats() {
   if (!route) return;
-  const r = simulate(route, bike, soc), e = elevationGain();
+  const ahead = routeAhead(), r = simulate(ahead, bike, soc), e = elevationGain(ahead.coords);
+  renderProgress();
   $('result').hidden = false; $('chart-wrap').hidden = false; map.invalidateSize();
   const v = $('verdict');
   v.className = `verdict ${r.verdict}`;
@@ -220,7 +243,7 @@ function renderStats() {
     : r.verdict === 'no' ? t('Akku reicht nicht: ca. {km} km Reichweite bei {soc} % Akku', { km: fmt(r.rangeKm), soc })
     : r.verdict === 'tight' ? t('Knapp: Bei Kälte oder Matsch reicht der Akku evtl. nicht')
     : t('Machbar, auch mit 25 % Mehrverbrauch');
-  $('s-dist').textContent = `${fmt(route.distance / 1000, 1)} km`;
+  $('s-dist').textContent = `${fmt(ahead.distance / 1000, 1)} km`;
   $('s-time').textContent = fmtTime(r.seconds);
   $('s-up').textContent = `${fmt(e.up)} m`;
   $('s-down').textContent = `${fmt(e.down)} m`;
@@ -341,6 +364,10 @@ function restoreTrip() {
     points = saved.points; route = saved.route;
     $('direct').checked = saved.direct === true;
     $('risk').checked = saved.risk === true;
+    try {
+      const ride = JSON.parse(localStorage.getItem(RIDE));
+      if (ride && Math.abs(ride.dist - route.distance) < 1 && ride.i >= 0 && ride.i < route.coords.length - 1 && ride.along < route.distance - 25) progress = ride;
+    } catch { /* no ride in progress */ }
     renderAccessCard(); renderPins(); drawRoute(); renderStats(); renderGaps();
     if (!route.hints || !route.kind) update(); // saved by an older version: fetch turn instructions and way kinds
   } catch { /* start empty */ }
@@ -498,10 +525,16 @@ function onFix(pos) {
   map.setView([lat, lon], navZoom(), { animate: nav.placed, duration: 0.9, easeLinearity: 1 });
   nav.placed = true;
 
-  // The ridden part of the line disappears.
-  if (!off) drawRoute(near);
-
+  // The ridden part of the line disappears, and stays gone when the app is closed and opened again.
   const left = Math.max(0, route.distance - near.along);
+  if (!off) {
+    drawRoute(near);
+    const seen = { i: near.i, lat: near.lat, lon: near.lon, along: near.along, ridden: nav.ridden, seconds: (Date.now() - nav.startedAt) / 1000 };
+    if (left < 25) setProgress(null);
+    else if (!progress || Math.abs(near.along - nav.savedAlong) >= 30) { nav.savedAlong = near.along; setProgress(seen); }
+    else progress = seen;
+  }
+
   $('nav-left').textContent = left >= 1000 ? `${fmt(left / 1000, 1)} km` : `${fmt(left)} m`;
   $('nav-speed').textContent = Number.isFinite(speed) && speed >= 0 ? `${fmt(speed * 3.6)} km/h` : '–';
   if (nav.statsAlong === null || Math.abs(near.along - nav.statsAlong) >= 100 || left < 25) {
@@ -541,8 +574,10 @@ function startNav() {
   let sound = true;
   try { sound = localStorage.getItem(VOICE) !== 'off'; } catch { /* default on */ }
   nav = {
-    index: null, offCount: 0, wasOff: false, statsAlong: null, lock: null, sound, said: new Set(),
-    rot: bearing(route.coords[0], route.coords[1]), zoom: 17, zoomShift: 0, placed: false, startedAt: Date.now(), ridden: 0, last: null,
+    index: progress?.i ?? null, offCount: 0, wasOff: false, statsAlong: null, savedAlong: progress?.along ?? 0, lock: null, sound, said: new Set(),
+    rot: bearing(route.coords[progress?.i ?? 0], route.coords[(progress?.i ?? 0) + 1]), zoom: 17, zoomShift: 0, placed: false,
+    // A ride that was interrupted goes on where it stopped, clock included.
+    startedAt: Date.now() - (progress?.seconds ?? 0) * 1000, ridden: progress?.ridden ?? 0, last: null,
     line: L.polyline([], { color: '#ff5a4d', weight: 6, dashArray: '4 8' }),
   };
   // Spoken inside the tap, which is what phones require before a page may talk.
@@ -554,11 +589,11 @@ function startNav() {
   $('nav').hidden = false; $('nav-warn').hidden = true; $('nav-msg').textContent = t('Suche GPS …');
   $('nav-text').textContent = t('Suche GPS …'); $('nav-dist').textContent = '–'; $('nav-icon').innerHTML = arrowSvg(null);
   for (const id of ['nav-left', 'nav-speed', 'nav-wh']) $(id).textContent = '–';
-  $('nav-clock').textContent = clock(0);
+  $('nav-clock').textContent = clock(progress?.seconds ?? 0);
   $('nav-zauto').hidden = true;
   renderSound();
   layoutNavMap(); turnNavMap();
-  map.setView([route.coords[0][1], route.coords[0][0]], nav.zoom, { animate: false });
+  map.setView(progress ? [progress.lat, progress.lon] : [route.coords[0][1], route.coords[0][0]], nav.zoom, { animate: false });
   drawRoute();
   nav.timer = setInterval(() => { if (nav) $('nav-clock').textContent = clock((Date.now() - nav.startedAt) / 1000); }, 1000);
   nav.watch = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
@@ -573,6 +608,7 @@ function stopNav() {
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   map.removeLayer(nav.line);
   const seconds = (Date.now() - nav.startedAt) / 1000, ridden = nav.ridden;
+  if (progress) setProgress({ ...progress, ridden, seconds });
   nav = null;
   document.body.classList.remove('navigating');
   for (const k of ['width', 'height', 'left', 'top', 'transform']) mapEl.style[k] = '';
@@ -582,12 +618,15 @@ function stopNav() {
   pinLayer.addTo(map);
   map.invalidateSize({ animate: false });
   drawRoute(); renderStats();
-  map.fitBounds(route.coords.map((c) => [c[1], c[0]]), { padding: [30, 30], animate: false });
+  map.fitBounds(routeAhead().coords.map((c) => [c[1], c[0]]), { padding: [30, 30], animate: false });
   status(t('Fahrt beendet: {km} km in {time}', { km: fmt(ridden / 1000, 1), time: clock(seconds) }));
 }
 
 $('nav-start').addEventListener('click', startNav);
 $('nav-stop').addEventListener('click', stopNav);
+$('ride-reset').addEventListener('click', () => { setProgress(null); drawRoute(); renderStats(); map.fitBounds(route.coords.map((c) => [c[1], c[0]]), { padding: [30, 30] }); });
+// Closing the app in the middle of a ride must not lose the last metres.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && nav && progress) setProgress({ ...progress, ridden: nav.ridden, seconds: (Date.now() - nav.startedAt) / 1000 }); });
 $('nav-sound').addEventListener('click', () => {
   if (!nav) return;
   nav.sound = !nav.sound;
@@ -746,7 +785,7 @@ function showScreen() {
     // The map is created while hidden and only learns its real size here.
     map.invalidateSize();
     if (route) {
-      if (!mapShown) map.fitBounds(route.coords.map((c) => [c[1], c[0]]), { padding: [30, 30] });
+      if (!mapShown) map.fitBounds(routeAhead().coords.map((c) => [c[1], c[0]]), { padding: [30, 30] });
       drawChart();
     }
     mapShown = true;
@@ -761,7 +800,7 @@ if (new URLSearchParams(location.search).has('r')) {
 }
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '06.12.2026 11:11';
+const BUILD = '06.12.2026 17:09';
 $('version').textContent = BUILD.startsWith('BUILD') ? t('Lokale Entwicklungsversion') : t('Version vom {build}', { build: BUILD });
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {

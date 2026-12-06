@@ -86,6 +86,8 @@ const EN = {
   'Spot „{name}“ löschen?': 'Delete spot "{name}"?',
   'Maximal {n} Spots.': 'At most {n} spots.',
   'Tempo über die Zeit': 'Speed over time',
+  'Fahrt fortsetzen': 'Continue ride', 'Ganze Strecke wieder zeigen': 'Show the whole route again',
+  '{done} km sind gefahren. Distanz, Fahrzeit und Akku gelten für die restlichen {left} km.': '{done} km ridden. Distance, riding time and battery apply to the remaining {left} km.',
   'Strecke teilen': 'Share route', 'Geteilte Strecke öffnen': 'Open shared route',
   'MotoMaps Strecke': 'MotoMaps route',
   'MotoMaps Strecke: {km} km, ca. {time} Fahrzeit': 'MotoMaps route: {km} km, about {time} riding time',
