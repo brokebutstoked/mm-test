@@ -199,3 +199,7 @@ button.del { margin-top: 8px; color: #ff8b80; }
 /* MotoCheck diagram */
 .run-chart { margin-top: 10px; padding: 4px 12px 10px; }
 .run-chart canvas { display: block; width: 100%; height: 190px; }
+
+/* Ride view: back to the following map after looking around */
+#nav-recenter { display: block; margin: 0 auto 8px; padding: 12px 22px; border-radius: 999px; background: #2f8cff; border-color: #2f8cff; color: #fff; font-size: 17px; font-weight: 700; box-shadow: 0 2px 8px #000a; }
+#nav-recenter[hidden], .nav-me[hidden] { display: none; }

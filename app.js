@@ -457,7 +457,25 @@ function layoutNavMap() {
   Object.assign(mapEl.style, { width: `${size}px`, height: `${size}px`, left: `${w / 2 - size / 2}px`, top: `${h * NAV_ANCHOR - size / 2}px` });
   map.invalidateSize({ animate: false });
 }
-function turnNavMap() { mapEl.style.transform = `perspective(1600px) rotateX(${NAV_TILT}deg) rotateZ(${-nav.rot}deg)`; }
+function turnNavMap() { nav.shownRot = nav.rot; mapEl.style.transform = `perspective(1600px) rotateX(${NAV_TILT}deg) rotateZ(${-nav.rot}deg)`; }
+
+// Looking around during the ride: a swipe moves the map and stops it from following, "Neu zentrieren" brings the ride view back.
+function setFree(on) {
+  if (!nav || nav.free === on) return;
+  nav.free = on;
+  $('nav-recenter').hidden = !on;
+  document.querySelector('.nav-me').hidden = on;
+  map.stop();
+  if (on) { if (nav.pos) nav.dot.setLatLng(nav.pos).addTo(map); return; }
+  map.removeLayer(nav.dot);
+  turnNavMap();
+  if (nav.pos) map.setView(nav.pos, navZoom(), { animate: false });
+}
+// Moves the turned and tilted map so that it follows the finger on the screen.
+function panNavMap(dx, dy) {
+  const a = nav.shownRot * Math.PI / 180, py = dy / Math.cos(NAV_TILT * Math.PI / 180);
+  map.panBy([-(dx * Math.cos(a) - py * Math.sin(a)), -(dx * Math.sin(a) + py * Math.cos(a))], { animate: false });
+}
 
 // The rider can zoom by hand. That shifts the automatic, speed-based zoom until "Auto" is tapped.
 const navZoom = () => Math.max(12, Math.min(19, nav.zoom + nav.zoomShift));
@@ -471,16 +489,33 @@ $('nav-zin').addEventListener('click', () => shiftNavZoom(nav.zoomShift + 1));
 $('nav-zout').addEventListener('click', () => shiftNavZoom(nav.zoomShift - 1));
 $('nav-zauto').addEventListener('click', () => shiftNavZoom(0));
 // Two fingers anywhere on the ride view: pinch to zoom.
-let pinch = null;
+let pinch = null, swipeNav = null;
 const spread = (ev) => Math.hypot(ev.touches[0].clientX - ev.touches[1].clientX, ev.touches[0].clientY - ev.touches[1].clientY);
-document.querySelector('main').addEventListener('touchstart', (ev) => { if (nav && ev.touches.length === 2) pinch = { d: spread(ev), shift: nav.zoomShift }; }, { passive: true });
+document.querySelector('main').addEventListener('touchstart', (ev) => {
+  if (!nav) return;
+  if (ev.touches.length === 2) { pinch = { d: spread(ev), shift: nav.zoomShift }; swipeNav = null; }
+  // One finger on the map itself, not on the buttons and cards of the ride view.
+  else if (ev.touches.length === 1 && !ev.target.closest('#nav')) swipeNav = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, moving: false };
+}, { passive: true });
 document.querySelector('main').addEventListener('touchmove', (ev) => {
+  if (nav && swipeNav && ev.touches.length === 1) {
+    const x = ev.touches[0].clientX, y = ev.touches[0].clientY;
+    // A small wobble of the thumb is not a swipe.
+    if (!swipeNav.moving && Math.hypot(x - swipeNav.x, y - swipeNav.y) < 12) return;
+    ev.preventDefault();
+    if (!swipeNav.moving) { swipeNav.moving = true; setFree(true); }
+    panNavMap(x - swipeNav.x, y - swipeNav.y);
+    swipeNav.x = x; swipeNav.y = y;
+    return;
+  }
   if (!nav || !pinch || ev.touches.length !== 2) return;
   ev.preventDefault();
   const shift = Math.round((pinch.shift + Math.log2(spread(ev) / pinch.d)) * 4) / 4;
   if (shift !== nav.zoomShift) shiftNavZoom(shift);
 }, { passive: false });
-document.querySelector('main').addEventListener('touchend', () => { pinch = null; }, { passive: true });
+document.querySelector('main').addEventListener('touchend', () => { pinch = null; swipeNav = null; }, { passive: true });
+document.querySelector('main').addEventListener('touchcancel', () => { pinch = null; swipeNav = null; }, { passive: true });
+$('nav-recenter').addEventListener('click', () => setFree(false));
 
 function showHint(near, speed) {
   const found = nextHint(route.hints ?? [], route.cum, near.along), left = Math.max(0, route.distance - near.along);
@@ -519,10 +554,15 @@ function onFix(pos) {
   const seg = Math.min(near.i, route.coords.length - 2);
   const target = !off ? bearing(route.coords[seg], route.coords[seg + 1]) : Number.isFinite(heading) && v > 1.5 ? heading : nav.rot;
   nav.rot += ((target - nav.rot + 540) % 360) - 180;
-  turnNavMap();
+  nav.pos = [lat, lon];
   const zoom = zoomForSpeed(v);
   if (Math.abs(zoom - nav.zoom) >= 0.25 || !nav.placed) nav.zoom = zoom;
-  map.setView([lat, lon], navZoom(), { animate: nav.placed, duration: 0.9, easeLinearity: 1 });
+  // While the rider looks around, the map stays where they put it and only the position dot moves.
+  if (nav.free) nav.dot.setLatLng(nav.pos);
+  else {
+    turnNavMap();
+    map.setView(nav.pos, navZoom(), { animate: nav.placed, duration: 0.9, easeLinearity: 1 });
+  }
   nav.placed = true;
 
   // The ridden part of the line disappears, and stays gone when the app is closed and opened again.
@@ -579,7 +619,9 @@ function startNav() {
     // A ride that was interrupted goes on where it stopped, clock included.
     startedAt: Date.now() - (progress?.seconds ?? 0) * 1000, ridden: progress?.ridden ?? 0, last: null,
     line: L.polyline([], { color: '#ff5a4d', weight: 6, dashArray: '4 8' }),
+    free: false, pos: null, shownRot: 0, dot: L.circleMarker([0, 0], { radius: 11, color: '#fff', weight: 3, fillColor: '#2f8cff', fillOpacity: 1, interactive: false }),
   };
+  $('nav-recenter').hidden = true; document.querySelector('.nav-me').hidden = false;
   // Spoken inside the tap, which is what phones require before a page may talk.
   say(t('Navigation gestartet.'));
   document.body.classList.add('navigating');
@@ -606,7 +648,7 @@ function stopNav() {
   clearInterval(nav.timer);
   nav.lock?.release().catch(() => {});
   if ('speechSynthesis' in window) speechSynthesis.cancel();
-  map.removeLayer(nav.line);
+  map.removeLayer(nav.line); map.removeLayer(nav.dot);
   const seconds = (Date.now() - nav.startedAt) / 1000, ridden = nav.ridden;
   if (progress) setProgress({ ...progress, ridden, seconds });
   nav = null;
@@ -800,7 +842,7 @@ if (new URLSearchParams(location.search).has('r')) {
 }
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '06.12.2026 17:09';
+const BUILD = '06.12.2026 17:26';
 $('version').textContent = BUILD.startsWith('BUILD') ? t('Lokale Entwicklungsversion') : t('Version vom {build}', { build: BUILD });
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {
