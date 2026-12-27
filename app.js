@@ -6,6 +6,7 @@ import { announceAt, arrowSvg, clock, describeHint, nextHint, shownDistance, spo
 import { showCheck, renderRuns } from './check-ui.js';
 import { initPlaces } from './places.js';
 import { encodeTrip, tripFromText } from './share.js';
+import { bestInsert, initSearch } from './search.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { paved: '#6f8fa8', gravel: '#f28c28', trail: '#d6483b', unknown: '#a58bd1' };
@@ -17,9 +18,19 @@ const RIDE = 'motomaps.ride';
 const SOC = 'motomaps.soc';
 
 const map = L.map('map', { zoomControl: false }).setView([51.1, 10.4], 6);
+// The map opens where it was left, so the search also finds nearby places first.
+const VIEW = 'motomaps.view';
+let mapShown = false; // the map screen has been shown once (until then its size is unknown)
+try { const v = JSON.parse(localStorage.getItem(VIEW)); if (v && Math.abs(v.lat) <= 85 && Math.abs(v.lon) <= 180 && v.zoom >= 2 && v.zoom <= 19) map.setView([v.lat, v.lon], v.zoom); } catch { /* first visit */ }
 const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
 const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 19, maxNativeZoom: 17, subdomains: 'abc', attribution: '© OpenStreetMap, SRTM, © OpenTopoMap (CC-BY-SA)' });
-const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Luftbild © Esri, Maxar, Earthstar Geographics' });
+// Satellite with roads and place names on top, so the rider knows where they are.
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+const satellite = L.layerGroup([
+  L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, attribution: 'Luftbild © Esri, Maxar, Earthstar Geographics' }),
+  L.tileLayer(`${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, opacity: 0.7 }),
+  L.tileLayer(`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19 }),
+]);
 const LAYERS = { [t('Topo (zeigt Feldwege)')]: topo, [t('Satellit')]: satellite, [t('Straßenkarte')]: osm };
 const LAYER = 'motomaps.layer';
 let startLayer = topo;
@@ -28,12 +39,47 @@ startLayer.addTo(map);
 L.control.layers(LAYERS).addTo(map);
 map.on('baselayerchange', (e) => { try { localStorage.setItem(LAYER, e.name); } catch { /* optional */ } });
 L.control.zoom({ position: 'topright' }).addTo(map);
+
+// "Where am I?": a button under the zoom buttons shows the own position as a blue dot.
+const meDot = L.circleMarker([0, 0], { radius: 8, color: '#fff', weight: 3, fillColor: '#2f8cff', fillOpacity: 1, interactive: false });
+const meRange = L.circle([0, 0], { radius: 1, weight: 1, color: '#2f8cff', fillOpacity: 0.12, interactive: false });
+function locateMe() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) { status(t('Dieses Gerät bietet kein GPS im Browser.'), true); return resolve(null); }
+    status(t('Suche deinen Standort …'));
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const at = [pos.coords.latitude, pos.coords.longitude];
+      meDot.setLatLng(at).addTo(map); meRange.setLatLng(at).setRadius(pos.coords.accuracy).addTo(map);
+      status('');
+      resolve(at);
+    }, (err) => {
+      status(err.code === 1 ? t('GPS ist blockiert. Erlaube den Standort für diese Seite in den Einstellungen.') : t('Standort gerade nicht verfügbar.'), true);
+      resolve(null);
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+  });
+}
+const LocateControl = L.Control.extend({
+  onAdd() {
+    const box = L.DomUtil.create('div', 'leaflet-bar leaflet-control locate-btn'), b = L.DomUtil.create('button', '', box);
+    b.type = 'button'; b.textContent = '◎'; b.title = t('Mein Standort'); b.setAttribute('aria-label', t('Mein Standort'));
+    L.DomEvent.disableClickPropagation(box);
+    b.addEventListener('click', async () => { const at = await locateMe(); if (at) map.setView(at, Math.max(map.getZoom(), 15)); });
+    return box;
+  },
+});
+new LocateControl({ position: 'topright' }).addTo(map);
 // The topo server is a volunteer service and sometimes down. Without it, show the street map instead of a grey screen.
 let topoLoaded = false, topoErrors = 0;
 function topoFallback() { if (!topoLoaded && map.hasLayer(topo)) { map.removeLayer(topo); osm.addTo(map); } }
 topo.on('tileload', () => { topoLoaded = true; });
 topo.on('tileerror', () => { if (++topoErrors >= 3) topoFallback(); });
 setTimeout(topoFallback, 6000);
+
+map.on('moveend', () => {
+  if (nav || !mapShown) return;
+  const c = map.getCenter();
+  try { localStorage.setItem(VIEW, JSON.stringify({ lat: +c.lat.toFixed(4), lon: +c.lng.toFixed(4), zoom: Math.round(map.getZoom()) })); } catch { /* optional */ }
+});
 
 const routeLayer = L.layerGroup().addTo(map);
 const pinLayer = L.layerGroup().addTo(map);
@@ -71,6 +117,7 @@ function renderAccessCard() {
   $('risk-label').hidden = pedelec;
   $('access-card').className = `info-card${pedelec ? ' pedelec' : risk ? ' risk' : ''}`;
   $('card-title').textContent = pedelec ? t('Pedelec: Feldwege frei') : risk ? t('Wanderwege und gesperrte Wege aktiv') : t('Wanderwege und gesperrte Wege werden gemieden');
+  $('ways-sum').textContent = t('Wege: {state}', { state: pedelec ? t('Feldwege frei') : risk ? t('auch Wanderwege, eigenes Risiko') : t('nur erlaubte') });
   $('card-text').textContent = pedelec
     ? t('Die Route nutzt auch Wege, die für Kraftfahrzeuge gesperrt sind. Wege mit Fahrradverbot bleiben ausgeschlossen. Beachte die Schilder vor Ort.')
     : risk
@@ -93,7 +140,7 @@ try { editing = localStorage.getItem(EDIT) !== 'off'; } catch { /* default: edit
 function setEditing(on) {
   editing = on;
   $('edit-box').open = on;
-  $('edit-note').hidden = on;
+  $('edit-state').hidden = on;
   document.body.classList.toggle('locked', !on);
   if (!on && $('freehand').checked) { $('freehand').checked = false; $('tool-note').textContent = ''; }
   try { localStorage.setItem(EDIT, on ? 'on' : 'off'); } catch { /* optional */ }
@@ -118,7 +165,7 @@ async function update() {
   const id = ++requestId;
   if (points.length < 2) {
     route = null; setProgress(null); routeLayer.clearLayers(); map.removeLayer(cursor);
-    $('result').hidden = true; $('chart-wrap').hidden = true; map.invalidateSize();
+    $('result').hidden = true; $('more-box').hidden = true; $('intro').hidden = false; $('chart-wrap').hidden = true; map.invalidateSize();
     saveTrip(); renderGaps();
     status(points.length ? t('Setze einen weiteren Punkt.') : '');
     return;
@@ -133,7 +180,8 @@ async function update() {
     if (err.name === 'AbortError' || id !== requestId) return;
     const legalOnly = bike.type === 'emoto' && !$('risk').checked;
     const offline = err instanceof TypeError ? t('Keine Verbindung zum Routing-Dienst.') : err.message;
-    status(`${offline}${legalOnly ? t(' Eventuell gibt es hier keine für E-Motos erlaubte Verbindung.') : ''}`, true);
+    // The hint about legal ways only fits when the service found no way at all, not when it is down or busy.
+    status(`${offline}${legalOnly && err.noWay ? t(' Eventuell gibt es hier keine für E-Motos erlaubte Verbindung.') : ''}`, true);
   }
 }
 
@@ -235,7 +283,7 @@ function renderStats() {
   if (!route) return;
   const ahead = routeAhead(), r = simulate(ahead, bike, soc), e = elevationGain(ahead.coords);
   renderProgress();
-  $('result').hidden = false; $('chart-wrap').hidden = false; map.invalidateSize();
+  $('result').hidden = false; $('more-box').hidden = false; $('intro').hidden = true; $('chart-wrap').hidden = false; map.invalidateSize();
   const v = $('verdict');
   v.className = `verdict ${r.verdict}`;
   v.textContent = r.tooSteepM > 0
@@ -625,7 +673,7 @@ function startNav() {
   // Spoken inside the tap, which is what phones require before a page may talk.
   say(t('Navigation gestartet.'));
   document.body.classList.add('navigating');
-  map.removeLayer(pinLayer); map.removeLayer(cursor);
+  map.removeLayer(pinLayer); map.removeLayer(cursor); map.removeLayer(meDot); map.removeLayer(meRange);
   for (const h of NAV_HANDLERS) map[h].disable();
   map.options.zoomSnap = 0;
   $('nav').hidden = false; $('nav-warn').hidden = true; $('nav-msg').textContent = t('Suche GPS …');
@@ -761,6 +809,36 @@ function addPin(lng, lat) {
   points.push([lng, lat]); update();
 }
 const places = initPlaces(map, { addRoutePin: addPin });
+
+// A place found by the search becomes a start, a destination or a stop. The route stays editable as usual.
+// Room is left for the search bar at the top and the buttons at the right.
+function showWholeRoute() { if (points.length > 1) map.fitBounds(points.map((p) => [p[1], p[0]]), { paddingTopLeft: [30, 70], paddingBottomRight: [60, 70] }); }
+function usePlace(change) {
+  if (points.length >= MAX_PINS) return status(t('Maximal {n} Punkte.', { n: MAX_PINS }), true);
+  setEditing(true); change(); search.clear(); showWholeRoute(); update();
+}
+function actionsFor(place) {
+  const p = [place.lon, place.lat];
+  if (!points.length) {
+    return [
+      { label: t('Route von meinem Standort'), primary: true, run: async () => {
+        const me = await locateMe();
+        if (me) usePlace(() => { points = [[me[1], me[0]], p]; });
+      } },
+      { label: t('Hier starten'), run: () => usePlace(() => { points = [p]; }) },
+    ];
+  }
+  return [
+    { label: t('Als Ziel anhängen'), primary: true, run: () => usePlace(() => { points.push(p); }) },
+    ...(points.length >= 2 ? [{ label: t('Als Zwischenstopp einfügen'), run: () => usePlace(() => {
+      const i = bestInsert(points, p[0], p[1]), prev = points[i - 1];
+      if (Array.isArray(prev[2])) prev.length = 2; // a drawn line no longer fits once a stop sits in it
+      points.splice(i, 0, prev[2] === true ? [...p, true] : p);
+    }) }] : []),
+    { label: t('Als Start setzen'), run: () => usePlace(() => { points.unshift(p); }) },
+  ];
+}
+const search = initSearch(map, { actionsFor });
 map.on('click', (e) => {
   if (nav || Date.now() - strokeEndedAt < 500 || places.consumeClick(e.latlng)) return;
   addPin(e.latlng.lng, e.latlng.lat);
@@ -816,7 +894,6 @@ panel.addEventListener('transitionend', (e) => {
 
 // Screens follow the address (#map, #check, #runs), so the phone's back gesture works too.
 const SCREENS = ['home', 'map', 'check', 'runs'];
-let mapShown = false;
 function showScreen() {
   const wanted = location.hash.slice(1), name = SCREENS.includes(wanted) ? wanted : 'home';
   if (nav && name !== 'map') stopNav();
@@ -842,14 +919,14 @@ if (new URLSearchParams(location.search).has('r')) {
 }
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '06.12.2026 17:26';
+const BUILD = '27.12.2026 16:45';
 $('version').textContent = BUILD.startsWith('BUILD') ? t('Lokale Entwicklungsversion') : t('Version vom {build}', { build: BUILD });
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {
   $('refresh-app').disabled = true;
   $('refresh-app').textContent = t('Wird aktualisiert …');
   try {
-    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'i18n.js', 'places.js', 'share.js', 'nav.js', 'energy.js', 'routing.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
+    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'i18n.js', 'places.js', 'share.js', 'search.js', 'nav.js', 'energy.js', 'routing.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
     await Promise.all(files.map((f) => fetch(f, { cache: 'reload' })));
     for (const reg of await navigator.serviceWorker?.getRegistrations() ?? []) await reg.unregister();
     for (const key of await caches.keys()) await caches.delete(key);

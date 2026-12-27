@@ -16,7 +16,14 @@ async function profileId(options, signal, refresh) {
   return data.profileid;
 }
 
-async function routeGroup(group, options, vehicle, signal, refresh = false) {
+// Waits, but stops at once when the request is no longer wanted.
+const wait = (ms, signal) => new Promise((resolve, reject) => {
+  const id = setTimeout(resolve, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(id); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+});
+export const isBusy = (status, text) => status === 429 || status === 503 || /watchdog|overload|too many|busy/i.test(text);
+
+async function routeGroup(group, options, vehicle, signal, refresh = false, attempt = 0) {
   const id = await profileId(options, signal, refresh);
   const lonlats = group.map(([lon, lat]) => `${lon.toFixed(6)},${lat.toFixed(6)}`).join('|');
   const key = `${JSON.stringify(options)}|${vehicle}|${lonlats}`;
@@ -25,8 +32,13 @@ async function routeGroup(group, options, vehicle, signal, refresh = false) {
   const res = await fetch(url, { signal });
   const text = await res.text();
   if (!res.ok || !text.trimStart().startsWith('{')) {
-    if (!refresh && /profile/i.test(text)) return routeGroup(group, options, vehicle, signal, true);
-    if (/island|not.*found|position/i.test(text)) throw new Error(t('Route nicht möglich. Liegen alle Punkte nahe an einem verbundenen Weg?'));
+    if (!refresh && /profile/i.test(text)) return routeGroup(group, options, vehicle, signal, true, attempt);
+    // The free public server sheds load at busy times. Two calm retries usually get through.
+    if (isBusy(res.status, text)) {
+      if (attempt < 2) { await wait(2000 * (attempt + 1), signal); return routeGroup(group, options, vehicle, signal, refresh, attempt + 1); }
+      throw new Error(t('Der Routing-Dienst ist gerade überlastet. Versuch es gleich noch einmal.'));
+    }
+    if (/island|not.*found|position/i.test(text)) throw Object.assign(new Error(t('Route nicht möglich. Liegen alle Punkte nahe an einem verbundenen Weg?')), { noWay: true });
     throw new Error(t('Der Routing-Dienst antwortet gerade nicht.'));
   }
   const part = normalizeRoute(JSON.parse(text), vehicle);

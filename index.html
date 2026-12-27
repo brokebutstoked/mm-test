@@ -36,49 +36,59 @@
   <div id="view-map" class="view" hidden>
   <aside class="panel">
     <button id="sheet-handle" class="sheet-handle" type="button" aria-expanded="true" aria-label="Menü ein- oder ausklappen"><span></span></button>
-    <header><h1>MotoMaps</h1><p>Tippe auf die Karte, um Punkte zu setzen. Die Werkzeuge liegen unten auf der Karte.</p></header>
 
-    <section>
-      <label class="soc" for="soc"><span>Akku jetzt</span><output id="soc-out" for="soc">100 %</output></label>
-      <input id="soc" type="range" min="5" max="100" step="5" value="100" autocomplete="off">
-      <details id="edit-box" class="edit-box" open>
-        <summary>Strecke bearbeiten</summary>
-        <div class="row" style="margin-top:0">
-          <button id="undo-menu" type="button">Letzten Punkt löschen</button>
-          <button id="clear" type="button">Alle Punkte löschen</button>
-        </div>
-        <button id="open-shared" type="button" style="margin-top:8px">Geteilte Strecke öffnen</button>
-        <div id="gaps"></div>
-        <div id="access-card" class="info-card">
-          <strong id="card-title"></strong>
-          <p id="card-text"></p>
-          <label id="risk-label" class="check"><input id="risk" type="checkbox" autocomplete="off"> Wanderwege und gesperrte Wege nutzen, auf eigenes Risiko</label>
-        </div>
-      </details>
-      <p id="edit-note" class="hint" style="margin-left:0" hidden>Strecke ist fertig und gegen Verstellen gesichert. Zum Ändern „Strecke bearbeiten“ aufklappen.</p>
-    </section>
+    <p id="intro" class="intro">Gib oben ein Ziel ein oder tippe auf die Karte, um Punkte zu setzen.</p>
 
-    <section id="result" hidden>
+    <section id="result" class="route-card" hidden>
       <div id="verdict" class="verdict"></div>
-      <dl class="stats">
+      <dl class="stats stats-main">
         <div><dt>Distanz</dt><dd id="s-dist"></dd></div>
         <div><dt>Fahrzeit</dt><dd id="s-time"></dd></div>
-        <div><dt>Anstieg</dt><dd id="s-up"></dd></div>
-        <div><dt>Abstieg</dt><dd id="s-down"></dd></div>
-        <div><dt>Verbrauch</dt><dd id="s-wh"></dd></div>
         <div><dt>Akku danach</dt><dd id="s-left"></dd></div>
       </dl>
-      <div id="surface-bar" class="bar"></div>
-      <ul id="legend" class="legend"></ul>
+      <label class="soc" for="soc"><span>Akku jetzt</span><output id="soc-out" for="soc">100 %</output></label>
+      <input id="soc" type="range" min="5" max="100" step="5" value="100" autocomplete="off">
       <p id="access" class="warn" hidden></p>
       <div id="ride-progress" class="warn" hidden><span id="ride-text"></span><button id="ride-reset" type="button">Ganze Strecke wieder zeigen</button></div>
-      <button id="nav-start" class="primary" type="button">Fahrt starten</button>
-      <button id="share-trip" type="button">Strecke teilen</button>
-      <button id="gpx" type="button">GPX exportieren</button>
+      <button id="nav-start" class="primary big-go" type="button">Fahrt starten</button>
+      <div class="row">
+        <button id="share-trip" type="button">Strecke teilen</button>
+        <button id="gpx" type="button">GPX exportieren</button>
+      </div>
       <p id="share-note" class="hint" style="margin-left:0" hidden></p>
     </section>
 
-    <details open>
+    <details id="edit-box" class="fold" open>
+      <summary>Strecke bearbeiten<span id="edit-state" class="muted" hidden> · gesichert</span></summary>
+      <div class="row" style="margin-top:0">
+        <button id="undo-menu" type="button">Letzten Punkt löschen</button>
+        <button id="clear" type="button">Alle Punkte löschen</button>
+      </div>
+      <button id="open-shared" type="button" style="margin-top:8px">Geteilte Strecke öffnen</button>
+      <div id="gaps"></div>
+    </details>
+
+    <details id="ways-box" class="fold">
+      <summary id="ways-sum">Wege</summary>
+      <div id="access-card" class="info-card">
+        <strong id="card-title"></strong>
+        <p id="card-text"></p>
+        <label id="risk-label" class="check"><input id="risk" type="checkbox" autocomplete="off"> Wanderwege und gesperrte Wege nutzen, auf eigenes Risiko</label>
+      </div>
+    </details>
+
+    <details id="more-box" class="fold" hidden>
+      <summary>Höhe, Belag und Verbrauch</summary>
+      <dl class="stats">
+        <div><dt>Anstieg</dt><dd id="s-up"></dd></div>
+        <div><dt>Abstieg</dt><dd id="s-down"></dd></div>
+        <div><dt>Verbrauch</dt><dd id="s-wh"></dd></div>
+      </dl>
+      <div id="surface-bar" class="bar"></div>
+      <ul id="legend" class="legend"></ul>
+    </details>
+
+    <details class="fold">
       <summary>Mein Bike</summary>
       <label>Fahrzeugart
         <select id="vehicle">
@@ -95,6 +105,11 @@
 
   <main>
     <div id="map"></div>
+    <form id="search-form" class="map-search" role="search" autocomplete="off">
+      <input id="search" type="search" enterkeyhint="search" placeholder="Ort oder Adresse suchen" aria-label="Ort oder Adresse suchen">
+      <button id="search-clear" type="button" aria-label="Suche leeren" hidden>✕</button>
+      <ul id="search-results" class="search-results" hidden></ul>
+    </form>
     <a class="back back-float" href="#" aria-label="Zurück zum Start"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
     <div class="map-tools">
       <div class="map-notes">
@@ -110,7 +125,7 @@
         <button id="undo" class="chip" type="button" aria-label="Letzten Punkt löschen">↶ Punkt</button>
         <label class="chip"><input id="freehand" type="checkbox" autocomplete="off"><span>Freihand</span></label>
         <label class="chip"><input id="direct" type="checkbox"><span>Direkt</span></label>
-        <button id="places-toggle" class="chip" type="button" aria-expanded="false">Orte</button>
+        <button id="places-toggle" class="chip" type="button" aria-expanded="false">POIs</button>
         <button id="spot-add" class="chip" type="button">+ Spot</button>
         <button id="edit-chip" class="chip" type="button">✎ Bearbeiten</button>
       </div>
