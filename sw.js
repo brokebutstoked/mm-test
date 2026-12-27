@@ -1,6 +1,6 @@
 // Keeps the app itself available without a connection. Map tiles and routing still need the network.
-const CACHE = 'motomaps-v9';
-const SHELL = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'i18n.js', 'places.js', 'share.js', 'search.js', 'nav.js', 'energy.js', 'routing.js', 'route.js', 'profile.js',
+const CACHE = 'motomaps-v10';
+const SHELL = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'i18n.js', 'places.js', 'share.js', 'search.js', 'nav.js', 'energy.js', 'routing.js', 'valhalla.js', 'route.js', 'profile.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet-src.js',
   'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/layers-2x.png'];
 

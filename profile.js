@@ -24,9 +24,14 @@ const BICYCLE_CLOSED = `
 // openTrails: the rider accepted the risk, so only ways explicitly closed to everyone stay excluded.
 const TRAILS_CLOSED = 'or access=private|no|military vehicle=private|military';
 
+// Unpaved surfaces as tagged in OpenStreetMap (only values the routing service knows).
+const UNPAVED = 'unpaved|gravel|fine_gravel|compacted|dirt|ground|grass|sand';
+
 // direct: shortest distance over every allowed way, whatever the surface.
-export function buildProfile({ direct, motorLegal, openTrails = false }) {
-  const trackCost = 1.6;
+// offroad: tracks and unpaved roads are cheaper than asphalt, so the route looks for them.
+export function buildProfile({ direct, motorLegal, openTrails = false, offroad = false }) {
+  const trackCost = offroad ? 'switch tracktype=grade1 1.5 0.85' : 1.6;
+  const roadCost = offroad ? `switch surface=${UNPAVED} 0.9 1.7` : 1;
   const pathCost = openTrails ? 1.1 : 2.4;
   const footCost = openTrails ? 1.1 : 6;
   return `---context:global
@@ -51,9 +56,10 @@ assign baseCost =
   switch highway=path|bridleway ${pathCost}
   switch highway=cycleway 2
   switch highway=footway|pedestrian ${footCost}
-  switch highway=primary|primary_link 1.4
-  switch highway=service 1.3
-  switch highway=${ROAD} 1
+  switch highway=primary|primary_link ${offroad ? 2.6 : 1.4}
+  switch highway=secondary|secondary_link ${offroad ? 2 : 1}
+  switch highway=service ${offroad ? `switch surface=${UNPAVED} 0.9 1.5` : 1.3}
+  switch highway=${ROAD} ${roadCost}
   3
 assign costfactor =
   switch isForbidden 10000 ${direct ? 1 : 'baseCost'}

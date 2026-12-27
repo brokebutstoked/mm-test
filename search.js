@@ -134,7 +134,7 @@ export function initSearch(map, { actionsFor }) {
     }
     // The place sits low enough that its card opens below the search bar.
     map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14), { animate: false });
-    pin.setLatLng([p.lat, p.lon]).addTo(map).bindPopup(box, { minWidth: 220, autoPanPaddingTopLeft: [10, 80], autoPanPaddingBottomRight: [10, 80] }).openPopup();
+    pin.setLatLng([p.lat, p.lon]).addTo(map).bindPopup(box, { minWidth: 220, autoPanPaddingTopLeft: [10, 80], autoPanPaddingBottomRight: [64, 80] }).openPopup();
   }
 
   function clear() {

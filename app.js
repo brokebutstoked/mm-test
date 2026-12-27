@@ -1,7 +1,7 @@
 import { lang, locale, setLang, t } from './i18n.js';
 import { PRESETS, simulate } from './energy.js';
 import { requestRoute } from './routing.js';
-import { bearing, findDetours, findFarPins, kindOfSurface, simplify } from './route.js';
+import { bearing, findDetours, findFarPins, insertPoint, kindOfSurface, legAt, simplify } from './route.js';
 import { announceAt, arrowSvg, clock, describeHint, nextHint, shownDistance, spokenDistance, zoomForSpeed } from './nav.js';
 import { showCheck, renderRuns } from './check-ui.js';
 import { initPlaces } from './places.js';
@@ -133,29 +133,76 @@ function setVehicle(type) {
   return changed;
 }
 
-// Editing can be folded away once the route is finished. Then nothing on the map changes the route by accident.
-const EDIT = 'motomaps.editing';
+// A finished route can be locked on purpose. Then nothing on the map changes it by accident.
+// Folding the menu away does not lock anything.
+const LOCK = 'motomaps.locked';
 let editing = true;
-try { editing = localStorage.getItem(EDIT) !== 'off'; } catch { /* default: editing */ }
+try { editing = localStorage.getItem(LOCK) !== 'yes'; } catch { /* default: editing */ }
 function setEditing(on) {
   editing = on;
-  $('edit-box').open = on;
   $('edit-state').hidden = on;
+  $('lock').textContent = on ? t('🔒 Strecke sichern') : t('✎ Wieder bearbeiten');
   document.body.classList.toggle('locked', !on);
   if (!on && $('freehand').checked) { $('freehand').checked = false; $('tool-note').textContent = ''; }
-  try { localStorage.setItem(EDIT, on ? 'on' : 'off'); } catch { /* optional */ }
+  try { localStorage.setItem(LOCK, on ? 'no' : 'yes'); } catch { /* optional */ }
+  map.closePopup();
   renderPins();
 }
-$('edit-box').addEventListener('toggle', () => { if ($('edit-box').open !== editing) setEditing($('edit-box').open); });
-$('edit-chip').addEventListener('click', () => setEditing(true));
+$('lock').addEventListener('click', () => setEditing(!editing));
+$('edit-chip').addEventListener('click', () => { setEditing(true); note(t('Du kannst die Strecke wieder ändern.')); });
+
+// A short message on the map that goes away by itself.
+let noteTimer = 0;
+function note(text, ms = 5000) {
+  $('tool-note').textContent = text;
+  clearTimeout(noteTimer);
+  if (text) noteTimer = setTimeout(() => { $('tool-note').textContent = ''; }, ms);
+}
+const lockedNote = () => note(t('Strecke ist gesichert. Tippe auf „✎ Bearbeiten“, um sie zu ändern.'), 4000);
+
+// A small card at a spot on the map with buttons: [{ label, primary, run }].
+function choose(latlng, title, actions) {
+  const box = document.createElement('div'), head = document.createElement('strong');
+  box.className = 'place-pop'; head.textContent = title; box.append(head);
+  for (const a of actions) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = a.label;
+    if (a.primary) b.className = 'primary';
+    b.addEventListener('click', () => { map.closePopup(); a.run(); });
+    box.append(b);
+  }
+  L.popup({ minWidth: 220, autoPanPaddingTopLeft: [10, 80], autoPanPaddingBottomRight: [64, 80] }).setLatLng(latlng).setContent(box).openOn(map);
+}
+
+// Tapping a pin: delete it, or choose how the stretch after it is ridden.
+function pinMenu(i) {
+  if (!editing) return lockedNote();
+  const last = i === points.length - 1, p = points[i];
+  const title = i === 0 ? t('Start (Punkt 1)') : last ? t('Ziel (Punkt {n})', { n: i + 1 }) : t('Punkt {n}', { n: i + 1 });
+  const actions = [];
+  if (!last) {
+    actions.push(p[2]
+      ? { label: t('Bis Punkt {n}: wieder dem Weg folgen', { n: i + 2 }), run: () => { p.length = 2; update(); } }
+      : { label: t('Bis Punkt {n}: Luftlinie', { n: i + 2 }), run: () => { p[2] = true; update(); } });
+  }
+  actions.push({ label: t('Punkt löschen'), run: () => removePin(i) });
+  choose([p[1], p[0]], title, actions);
+}
+function removePin(i) {
+  points.splice(i, 1);
+  if (points.length) points.at(-1).length = 2;
+  update();
+}
 
 function renderPins() {
   pinLayer.clearLayers();
   points.forEach((p, i) => {
-    const icon = L.divIcon({ className: '', html: `<div class="pin">${i + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
-    const m = L.marker([p[1], p[0]], { icon, draggable: editing, title: editing ? t('Ziehen zum Verschieben, Rechtsklick zum Löschen') : '' }).addTo(pinLayer);
+    // The touch area is larger than the visible dot, so a finger finds it.
+    const icon = L.divIcon({ className: '', html: `<div class="pin-hit"><div class="pin">${i + 1}</div></div>`, iconSize: [44, 44], iconAnchor: [22, 22] });
+    const m = L.marker([p[1], p[0]], { icon, draggable: editing, title: editing ? t('Ziehen zum Verschieben, antippen für mehr') : '' }).addTo(pinLayer);
     m.on('dragend', () => { const g = m.getLatLng(); points[i] = points[i][2] ? [g.lng, g.lat, points[i][2]] : [g.lng, g.lat]; update(); });
-    m.on('contextmenu', () => { if (editing) { points.splice(i, 1); update(); } });
+    m.on('click', () => pinMenu(i));
+    m.on('contextmenu', () => { if (editing) removePin(i); });
   });
 }
 
@@ -173,7 +220,9 @@ async function update() {
   controller = new AbortController();
   status(t('Route wird berechnet …'));
   try {
-    const data = await requestRoute({ points, direct: $('direct').checked, vehicle: bike.type, allowRestricted: bike.type === 'emoto' && $('risk').checked, signal: controller.signal });
+    const offroad = $('offroad').checked;
+    if (offroad) status(t('Suche Feld- und Schotterwege … das dauert bis zu 30 Sekunden.'));
+    const data = await requestRoute({ points, direct: $('direct').checked, offroad, vehicle: bike.type, allowRestricted: bike.type === 'emoto' && $('risk').checked, signal: controller.signal });
     if (id !== requestId) return;
     route = data; setProgress(null); status(''); drawRoute(); renderStats(); saveTrip(); renderGaps();
   } catch (err) {
@@ -181,7 +230,8 @@ async function update() {
     const legalOnly = bike.type === 'emoto' && !$('risk').checked;
     const offline = err instanceof TypeError ? t('Keine Verbindung zum Routing-Dienst.') : err.message;
     // The hint about legal ways only fits when the service found no way at all, not when it is down or busy.
-    status(`${offline}${legalOnly && err.noWay ? t(' Eventuell gibt es hier keine für E-Motos erlaubte Verbindung.') : ''}`, true);
+    const slow = $('offroad').checked && !err.noWay ? t(' Schalte „Offroad“ aus, dann geht es schnell.') : '';
+    status(`${offline}${legalOnly && err.noWay ? t(' Eventuell gibt es hier keine für E-Motos erlaubte Verbindung.') : ''}${slow}`, true);
   }
 }
 
@@ -248,11 +298,13 @@ function drawRoute(from = progress) {
   const base = from ? from.i : 0, all = route.coords.map((c) => [c[1], c[0]]);
   const latlngs = from ? [[from.lat, from.lon], ...all.slice(base + 1)] : all;
   const surface = route.surface.slice(base), access = route.access.slice(base), wide = nav ? 2 : 1;
-  L.polyline(latlngs, { color: '#111', weight: 8 * wide, opacity: 0.55 }).addTo(routeLayer);
+  L.polyline(latlngs, { color: '#111', weight: 8 * wide, opacity: 0.55, interactive: false }).addTo(routeLayer);
+  // An invisible, finger-wide line on top catches taps on the route (see pinOnLine).
+  if (!nav) L.polyline(latlngs, { opacity: 0, weight: 28, bubblingMouseEvents: false }).on('click', pinOnLine).addTo(routeLayer);
   let start = 0;
   for (let i = 1; i <= surface.length; i++) {
     if (i === surface.length || surface[i] !== surface[start]) {
-      L.polyline(latlngs.slice(start, i + 1), { color: COLORS[surface[start]], weight: 5 * wide }).addTo(routeLayer);
+      L.polyline(latlngs.slice(start, i + 1), { color: COLORS[surface[start]], weight: 5 * wide, interactive: false }).addTo(routeLayer);
       start = i;
     }
   }
@@ -262,7 +314,7 @@ function drawRoute(from = progress) {
     const closed = access[i] === 'restricted' || access[i] === 'unmarked';
     if (closed && start < 0) start = i;
     if (!closed && start >= 0) {
-      L.polyline(latlngs.slice(start, i + 1), { color: '#fff', weight: 2 * wide, dashArray: '6 7' }).addTo(routeLayer);
+      L.polyline(latlngs.slice(start, i + 1), { color: '#fff', weight: 2 * wide, dashArray: '6 7', interactive: false }).addTo(routeLayer);
       start = -1;
     }
   }
@@ -401,7 +453,7 @@ function renderBikeForm() {
 function saveTrip() {
   try {
     if (!route) localStorage.removeItem(TRIP);
-    else localStorage.setItem(TRIP, JSON.stringify({ points, route, vehicle: bike.type, direct: $('direct').checked, risk: $('risk').checked }));
+    else localStorage.setItem(TRIP, JSON.stringify({ points, route, vehicle: bike.type, direct: $('direct').checked, offroad: $('offroad').checked, risk: $('risk').checked }));
   } catch { /* route stays in memory */ }
 }
 
@@ -411,6 +463,7 @@ function restoreTrip() {
     if (!saved?.route?.coords?.length || saved.vehicle !== bike.type) return;
     points = saved.points; route = saved.route;
     $('direct').checked = saved.direct === true;
+    $('offroad').checked = saved.offroad === true;
     $('risk').checked = saved.risk === true;
     try {
       const ride = JSON.parse(localStorage.getItem(RIDE));
@@ -428,7 +481,7 @@ function shareNote(text) {
 }
 function shareTrip() {
   if (!route) return;
-  const code = encodeTrip({ points, direct: $('direct').checked, risk: $('risk').checked, vehicle: bike.type });
+  const code = encodeTrip({ points, direct: $('direct').checked, offroad: $('offroad').checked, risk: $('risk').checked, vehicle: bike.type });
   const url = `${location.origin}${location.pathname}?r=${code}`;
   const text = t('MotoMaps Strecke: {km} km, ca. {time} Fahrzeit', { km: fmt(route.distance / 1000, 1), time: fmtTime(simulate(route, bike, soc).seconds) });
   if (navigator.share) return navigator.share({ title: t('MotoMaps Strecke'), text, url }).catch(() => {});
@@ -443,6 +496,7 @@ function openShared(text) {
   if (nav) stopNav();
   points = trip.points; route = null;
   $('direct').checked = trip.direct;
+  $('offroad').checked = trip.offroad;
   $('risk').checked = trip.risk;
   // The route only matches when it is calculated for the same kind of vehicle.
   if (setVehicle(trip.vehicle)) { $('vehicle').value = trip.vehicle; $('preset').value = ''; saveBike(); }
@@ -800,10 +854,7 @@ mapEl.addEventListener('contextmenu', (ev) => { if ($('freehand').checked) ev.pr
 
 function addPin(lng, lat) {
   if (nav) return;
-  if (!editing) {
-    $('tool-note').textContent = t('Strecke ist gesichert. Tippe auf „✎ Bearbeiten“, um sie zu ändern.');
-    return setTimeout(() => { $('tool-note').textContent = ''; }, 4000);
-  }
+  if (!editing) return lockedNote();
   if (points.length >= MAX_PINS) return status(t('Maximal {n} Punkte.', { n: MAX_PINS }), true);
   if ($('freehand').checked && points.length) points.at(-1)[2] = true;
   points.push([lng, lat]); update();
@@ -831,19 +882,43 @@ function actionsFor(place) {
   return [
     { label: t('Als Ziel anhängen'), primary: true, run: () => usePlace(() => { points.push(p); }) },
     ...(points.length >= 2 ? [{ label: t('Als Zwischenstopp einfügen'), run: () => usePlace(() => {
-      const i = bestInsert(points, p[0], p[1]), prev = points[i - 1];
-      if (Array.isArray(prev[2])) prev.length = 2; // a drawn line no longer fits once a stop sits in it
-      points.splice(i, 0, prev[2] === true ? [...p, true] : p);
+      insertPoint(points, bestInsert(points, p[0], p[1]), p[0], p[1]);
     }) }] : []),
     { label: t('Als Start setzen'), run: () => usePlace(() => { points.unshift(p); }) },
   ];
 }
 const search = initSearch(map, { actionsFor });
+// A tap that only closes an open card does nothing else.
+let popupClosedAt = 0;
+map.on('popupclose', () => { popupClosedAt = Date.now(); });
+const flat = (a, b) => Math.hypot((a[0] - b[0]) * Math.cos(b[1] * Math.PI / 180), a[1] - b[1]);
 map.on('click', (e) => {
-  if (nav || Date.now() - strokeEndedAt < 500 || places.consumeClick(e.latlng)) return;
-  addPin(e.latlng.lng, e.latlng.lat);
+  if (nav || Date.now() - strokeEndedAt < 500 || Date.now() - popupClosedAt < 300 || places.consumeClick(e.latlng)) return;
+  const p = [e.latlng.lng, e.latlng.lat];
+  // With a route in place a tap can mean a detour or a new destination: ask, and offer the likelier one first.
+  if (points.length < 2 || !editing || $('freehand').checked) return addPin(p[0], p[1]);
+  if (points.length >= MAX_PINS) return status(t('Maximal {n} Punkte.', { n: MAX_PINS }), true);
+  const k = bestInsert(points, p[0], p[1]);
+  const detour = flat(points[k - 1], p) + flat(p, points[k]) - flat(points[k - 1], points[k]), onward = flat(points.at(-1), p);
+  const via = { label: t('Umweg über diesen Punkt'), run: () => { insertPoint(points, k, p[0], p[1]); update(); } };
+  const end = { label: t('Als neues Ziel anhängen'), run: () => addPin(p[0], p[1]) };
+  const first = detour <= onward ? via : end;
+  first.primary = true;
+  choose(e.latlng, t('Punkt setzen'), first === via ? [via, end] : [end, via]);
 });
-$('direct').addEventListener('change', update);
+// Tapping the route line puts a new pin right there, in the right place of the order. Then it can be dragged.
+function pinOnLine(e) {
+  L.DomEvent.stopPropagation(e);
+  if (nav || !route) return;
+  if (!editing) return lockedNote();
+  if (points.length >= MAX_PINS) return status(t('Maximal {n} Punkte.', { n: MAX_PINS }), true);
+  const { lng, lat } = e.latlng;
+  insertPoint(points, legAt(route, points, lng, lat), lng, lat);
+  note(t('Neuer Punkt gesetzt. Zieh ihn auf den Weg, den du fahren willst.'));
+  update();
+}
+$('direct').addEventListener('change', () => { if ($('direct').checked) $('offroad').checked = false; update(); });
+$('offroad').addEventListener('change', () => { if ($('offroad').checked) $('direct').checked = false; update(); });
 $('freehand').addEventListener('change', () => {
   $('tool-note').textContent = $('freehand').checked ? t('Freihand: Tippen setzt eine gerade Linie. Halten und ziehen zeichnet den Weg nach.') : '';
   if ($('freehand').checked) setTimeout(() => { $('tool-note').textContent = ''; }, 6000);
@@ -919,14 +994,14 @@ if (new URLSearchParams(location.search).has('r')) {
 }
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '27.12.2026 16:45';
+const BUILD = '27.12.2026 18:25';
 $('version').textContent = BUILD.startsWith('BUILD') ? t('Lokale Entwicklungsversion') : t('Version vom {build}', { build: BUILD });
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {
   $('refresh-app').disabled = true;
   $('refresh-app').textContent = t('Wird aktualisiert …');
   try {
-    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'i18n.js', 'places.js', 'share.js', 'search.js', 'nav.js', 'energy.js', 'routing.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
+    const files = ['./', 'style.css', 'app.js', 'check-ui.js', 'motocheck.js', 'i18n.js', 'places.js', 'share.js', 'search.js', 'nav.js', 'energy.js', 'routing.js', 'valhalla.js', 'route.js', 'profile.js', 'sw.js', 'manifest.webmanifest'];
     await Promise.all(files.map((f) => fetch(f, { cache: 'reload' })));
     for (const reg of await navigator.serviceWorker?.getRegistrations() ?? []) await reg.unregister();
     for (const key of await caches.keys()) await caches.delete(key);

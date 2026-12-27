@@ -116,6 +116,32 @@ function matchPins(route, points) {
   return idx;
 }
 
+// Which leg of the route lies at a tapped spot: the index the new pin gets (1 = between pin 1 and 2).
+export function legAt(route, points, lon, lat) {
+  const idx = matchPins(route, points);
+  let near = 0, best = Infinity;
+  route.coords.forEach((c, i) => { const d = haversine(c, [lon, lat]); if (d < best) { best = d; near = i; } });
+  for (let k = 1; k < points.length; k++) if (near < idx[k]) return k;
+  return points.length - 1;
+}
+
+// Puts a new pin in front of points[k]. The leg it lands on keeps its kind on both sides:
+// a straight leg stays straight, a traced line is cut where the pin sits.
+export function insertPoint(points, k, lon, lat) {
+  const prev = points[k - 1], pin = [lon, lat];
+  if (prev?.[2] === true) pin.push(true);
+  else if (Array.isArray(prev?.[2])) {
+    const shape = prev[2];
+    let cut = 0, best = Infinity;
+    shape.forEach((s, i) => { const d = haversine(s, pin); if (d < best) { best = d; cut = i; } });
+    const before = shape.slice(0, cut), after = shape.slice(cut + 1);
+    prev[2] = before.length ? before : true;
+    pin.push(after.length ? after : true);
+  }
+  points.splice(k, 0, pin);
+  return points;
+}
+
 // Legs where the routed way is far longer than the straight line between two neighbouring pins.
 // That usually means the map data has a gap there.
 export function findDetours(route, points) {
@@ -147,7 +173,7 @@ export function splitGroups(points) {
 }
 
 // Straight legs have no height data: fill in from the neighbours so they do not count as a drop to sea level.
-function fillElevation(coords, cum) {
+export function fillElevation(coords, cum) {
   const known = coords.map((c, i) => (c[2] === null ? -1 : i)).filter((i) => i >= 0);
   if (!known.length) return;
   coords.forEach((c, i) => {
