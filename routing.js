@@ -1,7 +1,7 @@
 import { t } from './i18n.js';
 import { buildProfile } from './profile.js';
 import { joinParts, normalizeRoute, shapePart, splitGroups } from './route.js';
-import { ATTRIBUTES, costingFor, joinLegExtras, normalizeValhalla, routeBody, tripShape, valhallaError } from './valhalla.js';
+import { ATTRIBUTES, costingFor, joinLegExtras, normalizeValhalla, routeBody, spursAtStops, totalSpur, tripShape, valhallaError } from './valhalla.js';
 
 const BROUTER = 'https://brouter.de/brouter';
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9,13 +9,20 @@ const MAX_LOCATIONS = 20; // per request on the public Valhalla server
 const profileIds = new Map();
 const routed = new Map(); // finished groups, so moving one pin does not ask for the whole tour again
 
+// Uploading a profile takes the slow server up to a minute, so the answer is kept across app starts.
+// If the server has forgotten it, routeGroup asks again with refresh.
+const PROFILES = 'motomaps.brouterProfiles';
+function storedProfiles() { try { return JSON.parse(localStorage.getItem(PROFILES)) || {}; } catch { return {}; } }
 async function profileId(options, signal, refresh) {
-  const key = JSON.stringify(options);
-  if (!refresh && profileIds.has(key)) return profileIds.get(key);
-  const res = await fetch(`${BROUTER}/profile`, { method: 'POST', body: buildProfile(options), signal });
+  const text = buildProfile(options);
+  if (!refresh && profileIds.has(text)) return profileIds.get(text);
+  const stored = refresh ? null : storedProfiles()[text];
+  if (stored) { profileIds.set(text, stored); return stored; }
+  const res = await fetch(`${BROUTER}/profile`, { method: 'POST', body: text, signal });
   const data = await res.json();
   if (data.error || !data.profileid) throw new Error(t('Das Routing-Profil wurde abgelehnt.'));
-  profileIds.set(key, data.profileid);
+  profileIds.set(text, data.profileid);
+  try { localStorage.setItem(PROFILES, JSON.stringify({ ...storedProfiles(), [text]: data.profileid })); } catch { /* kept for this visit */ }
   return data.profileid;
 }
 
@@ -102,7 +109,18 @@ async function valhallaGroup(group, options, vehicle, signal, attempt = 0) {
     if (why.tooFar) throw new Error(t('Die Punkte liegen zu weit auseinander. Setz Zwischenpunkte.'));
     throw new Error(t('Der Routing-Dienst antwortet gerade nicht.'));
   }
-  const shape = tripShape(json.trip), { costing, options: o } = costingFor({ ...options, vehicle });
+  let shape = tripShape(json.trip);
+  // A pin next to the route makes it pop in and turn back. Then ask once more without turning at those pins,
+  // so the route rides on along the way the pin sits on. The answer with less back and forth wins.
+  const spurs = spursAtStops(shape);
+  if (spurs.size) {
+    const again = await post('route', routeBody(group, { ...options, vehicle }, new Set(spurs.keys())), signal).catch((e) => { if (e.name === 'AbortError') throw e; return null; });
+    if (again?.res.ok && again.json?.trip) {
+      const other = tripShape(again.json.trip);
+      if (totalSpur(other.coords) < totalSpur(shape.coords) - 10) shape = other;
+    }
+  }
+  const { costing, options: o } = costingFor({ ...options, vehicle });
   const legEdgeLists = await limited(shape.legs.map((leg) => () => legEdges(leg.shape, costing, o, signal)), 6);
   const extras = shape.legs.map((leg, i) => ({ edges: legEdgeLists[i], heights: leg.heights }));
   const { edges, heights } = joinLegExtras(shape, extras);
@@ -119,12 +137,16 @@ function chunks(group) {
 }
 
 // Pins joined by a straight leg are connected here in the app; only the stretches in between go to the routing service.
-// offroad: the slower BRouter service, whose profile looks for tracks and unpaved roads. Otherwise the fast Valhalla service.
-export async function requestRoute({ points, direct, vehicle, allowRestricted, offroad = false, signal }) {
+// Asphalt or gravel switched off: the slower BRouter service, whose profile can weigh the kinds of way.
+// Otherwise the fast Valhalla service.
+export async function requestRoute({ points, direct, vehicle, allowRestricted, avoidPaved = false, avoidUnpaved = false, signal }) {
   const options = { direct, motorLegal: vehicle === 'emoto' && !allowRestricted, openTrails: vehicle === 'emoto' && allowRestricted };
-  const routeOne = offroad
-    ? (group) => routeGroup(group, { ...options, offroad: true }, vehicle, signal)
-    : async (group) => { const parts = await Promise.all(chunks(group).map((c) => valhallaGroup(c, options, vehicle, signal))); return parts.length === 1 ? parts[0] : joinParts(parts); };
+  const routeOne = avoidPaved || avoidUnpaved
+    ? (group) => routeGroup(group, { ...options, avoidPaved, avoidUnpaved }, vehicle, signal)
+    : async (group) => {
+      const parts = await Promise.all(chunks(group).map((c) => valhallaGroup(c, options, vehicle, signal)));
+      return parts.length === 1 ? parts[0] : joinParts(parts);
+    };
   const groups = splitGroups(points);
   const routedParts = await Promise.all(groups.map((group) => (group.length > 1
     ? routeOne(group)

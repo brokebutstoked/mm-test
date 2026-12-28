@@ -32,6 +32,8 @@ export function encodePolyline6(coords) {
 // Which way profile fits the vehicle and the ways the rider allowed.
 // E-moto, legal ways only: the motorcycle profile keeps to ways open to motor vehicles.
 // E-moto at own risk, and pedelec: the mountain bike profile, which also takes tracks and paths.
+// Valhalla cannot be told to leave out asphalt or gravel (exclude_unpaved had no effect on the public server,
+// tested 2026-12-28), so those choices go to BRouter instead (see routing.js).
 export function costingFor({ direct, motorLegal, vehicle }) {
   if (vehicle === 'emoto' && motorLegal) return { costing: 'motorcycle', options: { use_highways: 0, use_tolls: 0.5, use_trails: 1, shortest: Boolean(direct) } };
   return { costing: 'bicycle', options: { bicycle_type: 'Mountain', use_roads: vehicle === 'emoto' ? 0.3 : 0.5, avoid_bad_surfaces: 0, cycling_speed: 25, shortest: Boolean(direct) } };
@@ -52,10 +54,11 @@ export function pointHeights(pts, elevation, step = ELEVATION_STEP) {
   });
 }
 
-export function routeBody(group, options) {
+// through: pins (by index) where the route must not turn around, so it rides on instead of in and back out.
+export function routeBody(group, options, through = new Set()) {
   const { costing, options: o } = costingFor(options);
   return {
-    locations: group.map(([lon, lat]) => ({ lon, lat, type: 'break' })),
+    locations: group.map(([lon, lat], i) => ({ lon, lat, type: through.has(i) ? 'break_through' : 'break' })),
     costing, costing_options: { [costing]: o },
     directions_type: 'maneuvers', units: 'kilometers',
     elevation_interval: ELEVATION_STEP, // heights come along with the route, no extra request
@@ -120,6 +123,25 @@ export function joinLegExtras(shape, extras) {
     if (Array.isArray(h) && h.length === leg.count) h.forEach((v, j) => { if (Number.isFinite(v)) heights[leg.offset + j] = v; });
   });
   return { edges, heights };
+}
+
+// Out and back: how far the route runs along the same line on both sides of point `at`.
+export function spurLength(coords, at) {
+  let len = 0;
+  for (let k = 1; at - k >= 0 && at + k < coords.length && haversine(coords[at - k], coords[at + k]) < 5; k++) len += haversine(coords[at - k], coords[at - k + 1]);
+  return len;
+}
+// All back and forth on a line, in metres.
+export function totalSpur(coords) {
+  let sum = 0;
+  for (let i = 1; i < coords.length - 1; i++) if (haversine(coords[i - 1], coords[i + 1]) < 3) sum += spurLength(coords, i);
+  return sum;
+}
+// Stops (pin indexes of the group) where the route only pops in and turns back, longer than `min` metres.
+export function spursAtStops(shape, min = 30) {
+  const out = new Map();
+  shape.legs.forEach((leg, i) => { if (i > 0) { const len = spurLength(shape.coords, leg.offset); if (len > min) out.set(i, len); } });
+  return out;
 }
 
 // trip: Valhalla's answer. edges: from trace_attributes (may be missing). heights: one per shape point (may be missing).

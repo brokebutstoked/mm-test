@@ -220,17 +220,21 @@ async function update() {
   controller = new AbortController();
   status(t('Route wird berechnet …'));
   try {
-    const offroad = $('offroad').checked;
-    if (offroad) status(t('Suche Feld- und Schotterwege … das dauert bis zu 30 Sekunden.'));
-    const data = await requestRoute({ points, direct: $('direct').checked, offroad, vehicle: bike.type, allowRestricted: bike.type === 'emoto' && $('risk').checked, signal: controller.signal });
+    const avoidPaved = !$('paved-ok').checked, avoidUnpaved = !$('unpaved-ok').checked;
+    if (avoidPaved || avoidUnpaved) status(avoidPaved ? t('Suche Wege ohne Asphalt … das dauert bis zu 30 Sekunden.') : t('Suche Wege ohne Schotter … das dauert bis zu 30 Sekunden.'));
+    const data = await requestRoute({ points, direct: $('direct').checked, avoidPaved, avoidUnpaved, vehicle: bike.type, allowRestricted: bike.type === 'emoto' && $('risk').checked, signal: controller.signal });
     if (id !== requestId) return;
-    route = data; setProgress(null); status(''); drawRoute(); renderStats(); saveTrip(); renderGaps();
+    route = data; setProgress(null); status('');
+    // Where no other way connects, the unwanted kind is still used: say so.
+    const unpavedM = (data.totals.surface.gravel ?? 0) + (data.totals.surface.trail ?? 0), pavedM = data.totals.surface.paved ?? 0;
+    if (avoidUnpaved && unpavedM > 50) note(t('Ganz ohne Schotter geht es hier nicht. Die Route nutzt ihn nur, wo es sein muss ({km} km).', { km: fmt(unpavedM / 1000, 1) }), 7000);
+    if (avoidPaved && pavedM > 50) note(t('Ganz ohne Asphalt geht es hier nicht. Die Route nutzt ihn nur, wo es sein muss ({km} km).', { km: fmt(pavedM / 1000, 1) }), 7000); drawRoute(); renderStats(); saveTrip(); renderGaps();
   } catch (err) {
     if (err.name === 'AbortError' || id !== requestId) return;
     const legalOnly = bike.type === 'emoto' && !$('risk').checked;
     const offline = err instanceof TypeError ? t('Keine Verbindung zum Routing-Dienst.') : err.message;
     // The hint about legal ways only fits when the service found no way at all, not when it is down or busy.
-    const slow = $('offroad').checked && !err.noWay ? t(' Schalte „Offroad“ aus, dann geht es schnell.') : '';
+    const slow = (!$('paved-ok').checked || !$('unpaved-ok').checked) && !err.noWay ? t(' Mit beiden Wegarten an geht es schnell.') : '';
     status(`${offline}${legalOnly && err.noWay ? t(' Eventuell gibt es hier keine für E-Motos erlaubte Verbindung.') : ''}${slow}`, true);
   }
 }
@@ -453,7 +457,7 @@ function renderBikeForm() {
 function saveTrip() {
   try {
     if (!route) localStorage.removeItem(TRIP);
-    else localStorage.setItem(TRIP, JSON.stringify({ points, route, vehicle: bike.type, direct: $('direct').checked, offroad: $('offroad').checked, risk: $('risk').checked }));
+    else localStorage.setItem(TRIP, JSON.stringify({ points, route, vehicle: bike.type, direct: $('direct').checked, avoidPaved: !$('paved-ok').checked, avoidUnpaved: !$('unpaved-ok').checked, risk: $('risk').checked }));
   } catch { /* route stays in memory */ }
 }
 
@@ -463,7 +467,8 @@ function restoreTrip() {
     if (!saved?.route?.coords?.length || saved.vehicle !== bike.type) return;
     points = saved.points; route = saved.route;
     $('direct').checked = saved.direct === true;
-    $('offroad').checked = saved.offroad === true;
+    $('paved-ok').checked = !(saved.avoidPaved ?? saved.offroad); // "offroad" came from the version before
+    $('unpaved-ok').checked = !saved.avoidUnpaved;
     $('risk').checked = saved.risk === true;
     try {
       const ride = JSON.parse(localStorage.getItem(RIDE));
@@ -481,7 +486,7 @@ function shareNote(text) {
 }
 function shareTrip() {
   if (!route) return;
-  const code = encodeTrip({ points, direct: $('direct').checked, offroad: $('offroad').checked, risk: $('risk').checked, vehicle: bike.type });
+  const code = encodeTrip({ points, direct: $('direct').checked, avoidPaved: !$('paved-ok').checked, avoidUnpaved: !$('unpaved-ok').checked, risk: $('risk').checked, vehicle: bike.type });
   const url = `${location.origin}${location.pathname}?r=${code}`;
   const text = t('MotoMaps Strecke: {km} km, ca. {time} Fahrzeit', { km: fmt(route.distance / 1000, 1), time: fmtTime(simulate(route, bike, soc).seconds) });
   if (navigator.share) return navigator.share({ title: t('MotoMaps Strecke'), text, url }).catch(() => {});
@@ -496,7 +501,8 @@ function openShared(text) {
   if (nav) stopNav();
   points = trip.points; route = null;
   $('direct').checked = trip.direct;
-  $('offroad').checked = trip.offroad;
+  $('paved-ok').checked = !trip.avoidPaved;
+  $('unpaved-ok').checked = !trip.avoidUnpaved;
   $('risk').checked = trip.risk;
   // The route only matches when it is calculated for the same kind of vehicle.
   if (setVehicle(trip.vehicle)) { $('vehicle').value = trip.vehicle; $('preset').value = ''; saveBike(); }
@@ -917,8 +923,17 @@ function pinOnLine(e) {
   note(t('Neuer Punkt gesetzt. Zieh ihn auf den Weg, den du fahren willst.'));
   update();
 }
-$('direct').addEventListener('change', () => { if ($('direct').checked) $('offroad').checked = false; update(); });
-$('offroad').addEventListener('change', () => { if ($('offroad').checked) $('direct').checked = false; update(); });
+$('direct').addEventListener('change', update);
+// Asphalt and gravel can each be switched off, but not both: some way is always needed.
+for (const [id, other] of [['paved-ok', 'unpaved-ok'], ['unpaved-ok', 'paved-ok']]) {
+  $(id).addEventListener('change', () => {
+    if (!$(id).checked && !$(other).checked) { $(other).checked = true; note(t('Eine Wegart muss bleiben. Die andere ist wieder an.')); }
+    else if (!$('paved-ok').checked) note(t('Ohne Asphalt sucht ein langsamerer Dienst nach Feld- und Schotterwegen.'));
+    else if (!$('unpaved-ok').checked) note(t('Ohne Schotter sucht ein langsamerer Dienst nach Asphaltstraßen.'));
+    else note('');
+    update();
+  });
+}
 $('freehand').addEventListener('change', () => {
   $('tool-note').textContent = $('freehand').checked ? t('Freihand: Tippen setzt eine gerade Linie. Halten und ziehen zeichnet den Weg nach.') : '';
   if ($('freehand').checked) setTimeout(() => { $('tool-note').textContent = ''; }, 6000);
@@ -994,7 +1009,7 @@ if (new URLSearchParams(location.search).has('r')) {
 }
 
 // The deploy step replaces this stamp, so the start screen shows which version is running.
-const BUILD = '27.12.2026 18:25';
+const BUILD = '28.12.2026 07:37';
 $('version').textContent = BUILD.startsWith('BUILD') ? t('Lokale Entwicklungsversion') : t('Version vom {build}', { build: BUILD });
 // Fetches every file of the app fresh from the server, past all caches. Routes, spots and runs stay untouched.
 $('refresh-app').addEventListener('click', async () => {

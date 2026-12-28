@@ -12,9 +12,9 @@ function fromBase64Url(text) {
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
 }
 
-// Flags byte: 1 direct, 2 own risk, bits 4-8 vehicle, 16 offroad.
-export function encodeTrip({ points, direct, risk, vehicle, offroad = false }) {
-  const out = [VERSION, (direct ? 1 : 0) | (risk ? 2 : 0) | (Math.max(0, VEHICLES.indexOf(vehicle)) << 2) | (offroad ? 16 : 0)];
+// Flags byte: 1 direct, 2 own risk, 4 and 8 vehicle, 16 no asphalt, 32 no gravel.
+export function encodeTrip({ points, direct, risk, vehicle, avoidPaved = false, avoidUnpaved = false }) {
+  const out = [VERSION, (direct ? 1 : 0) | (risk ? 2 : 0) | (Math.max(0, VEHICLES.indexOf(vehicle)) << 2) | (avoidPaved ? 16 : 0) | (avoidUnpaved ? 32 : 0)];
   const num = (n) => { while (n >= 128) { out.push(n % 128 + 128); n = Math.floor(n / 128); } out.push(n); };
   const signed = (n) => num(n < 0 ? -2 * n - 1 : 2 * n);
   let lat = 0, lon = 0;
@@ -38,7 +38,7 @@ export function decodeTrip(text) {
   try { bytes = fromBase64Url(String(text)); } catch { return null; }
   if (bytes.length < 4 || bytes[0] !== VERSION) return null;
   const flags = bytes[1], vehicle = VEHICLES[(flags >> 2) & 3];
-  if (flags >= 32) return null; // made by a newer version
+  if (flags >= 64) return null; // made by a newer version
   if (!vehicle) return null;
   let at = 2, lat = 0, lon = 0, bad = false;
   const num = () => {
@@ -72,7 +72,7 @@ export function decodeTrip(text) {
   }
   if (bad || points.length < 2) return null;
   points.at(-1).length = 2; // the last pin has no leg after it
-  return { points, direct: Boolean(flags & 1), offroad: Boolean(flags & 16), risk: Boolean(flags & 2) && vehicle === 'emoto', vehicle };
+  return { points, direct: Boolean(flags & 1), avoidPaved: Boolean(flags & 16), avoidUnpaved: Boolean(flags & 32), risk: Boolean(flags & 2) && vehicle === 'emoto', vehicle };
 }
 
 // Accepts a whole link or just the part after "r=".

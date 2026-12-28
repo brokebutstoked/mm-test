@@ -64,7 +64,7 @@
         <li>Linie antippen: neuer Punkt an dieser Stelle</li>
         <li>Punkt ziehen: Strecke auf einen anderen Weg legen</li>
         <li>Punkt antippen: löschen oder Luftlinie</li>
-        <li>„Offroad“ unten auf der Karte: sucht Feld- und Schotterwege (langsamer)</li>
+        <li>„Asphalt“ und „Schotter“ unten auf der Karte: antippen, um die Wegart abzuwählen. Dann dauert die Suche länger.</li>
       </ul>
       <div class="row" style="margin-top:0">
         <button id="undo-menu" type="button">Letzten Punkt löschen</button>
@@ -134,7 +134,8 @@
         <button id="undo" class="chip" type="button" aria-label="Letzten Punkt löschen">↶ Punkt</button>
         <label class="chip"><input id="freehand" type="checkbox" autocomplete="off"><span>Freihand</span></label>
         <label class="chip"><input id="direct" type="checkbox"><span>Direkt</span></label>
-        <label class="chip"><input id="offroad" type="checkbox" autocomplete="off"><span>Offroad</span></label>
+        <label class="chip surface"><input id="paved-ok" type="checkbox" checked autocomplete="off"><span>Asphalt</span></label>
+        <label class="chip surface"><input id="unpaved-ok" type="checkbox" checked autocomplete="off"><span>Schotter</span></label>
         <button id="places-toggle" class="chip" type="button" aria-expanded="false">POIs</button>
         <button id="spot-add" class="chip" type="button">+ Spot</button>
         <button id="edit-chip" class="chip" type="button">✎ Bearbeiten</button>

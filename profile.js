@@ -26,10 +26,13 @@ const TRAILS_CLOSED = 'or access=private|no|military vehicle=private|military';
 
 // Unpaved surfaces as tagged in OpenStreetMap (only values the routing service knows).
 const UNPAVED = 'unpaved|gravel|fine_gravel|compacted|dirt|ground|grass|sand';
+const PAVED = 'asphalt|paved|concrete|paving_stones|sett|cobblestone';
 
 // direct: shortest distance over every allowed way, whatever the surface.
-// offroad: tracks and unpaved roads are cheaper than asphalt, so the route looks for them.
-export function buildProfile({ direct, motorLegal, openTrails = false, offroad = false }) {
+// avoidPaved: the rider switched asphalt off. Tracks and unpaved roads become cheap and asphalt very expensive,
+// so asphalt is only used where nothing else connects. avoidUnpaved: the same the other way round.
+export function buildProfile({ direct, motorLegal, openTrails = false, avoidPaved = false, avoidUnpaved = false }) {
+  const offroad = avoidPaved;
   const trackCost = offroad ? 'switch tracktype=grade1 1.5 0.85' : 1.6;
   const roadCost = offroad ? `switch surface=${UNPAVED} 0.9 1.7` : 1;
   const pathCost = openTrails ? 1.1 : 2.4;
@@ -61,8 +64,14 @@ assign baseCost =
   switch highway=service ${offroad ? `switch surface=${UNPAVED} 0.9 1.5` : 1.3}
   switch highway=${ROAD} ${roadCost}
   3
+assign isUnpaved =
+  switch surface=${PAVED} false
+  switch surface=${UNPAVED} true
+  switch highway=track switch tracktype=grade1 false true
+  highway=path|bridleway
+assign surfaceFactor = ${avoidPaved ? 'switch isUnpaved 1 4' : avoidUnpaved ? 'switch isUnpaved 5 1' : 1}
 assign costfactor =
-  switch isForbidden 10000 ${direct ? 1 : 'baseCost'}
+  switch isForbidden 10000 multiply surfaceFactor ${direct ? 1 : 'baseCost'}
 
 ---context:node
 assign initialcost = 0
